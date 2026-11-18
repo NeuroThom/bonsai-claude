@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Sample</name>
+    </assembly>
+    <members>
+        <member name="T:Sample.Generator">
+            <summary>
+            Represents an operator that generates a
+            <see cref="T:Sample.Signal"/> at the specified <paramref name="rate"/>.
+            </summary>
+        </member>
+        <member name="P:Sample.Generator.Rate">
+            <summary>Gets or sets the rate, in Hz. Use <see langword="null"/> for the default.</summary>
+        </member>
+        <member name="M:Sample.Generator.Process">
+            <summary>Methods are ignored by lookups but still parsed.</summary>
+        </member>
+    </members>
+</doc>

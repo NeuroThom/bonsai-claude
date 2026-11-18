@@ -39,7 +39,8 @@ static class Program
             {
                 "doctor" => await DoctorCommand.RunAsync(rest),
                 "outline" => OutlineCommand.Run(rest),
-                "serve" or "stdio" or "list" or "scan" or "open" => NotImplemented(command),
+                "scan" => ScanCommand.Run(rest),
+                "serve" or "stdio" or "list" or "open" => NotImplemented(command),
                 _ => Unknown(command),
             };
         }
