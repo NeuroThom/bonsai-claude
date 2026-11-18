@@ -174,6 +174,23 @@ public class IdeBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task McpSubProtocolIsEchoedWhenRequested()
+    {
+        // The Claude Code CLI connects with protocols ["mcp"] and RFC 6455 makes the client abort
+        // unless the server echoes it; ClientWebSocket enforces the same, so connecting proves it.
+        using var client = new ClientWebSocket();
+        client.Options.AddSubProtocol("mcp");
+        client.Options.SetRequestHeader(IdeLockFile.AuthHeader, token);
+        await client.ConnectAsync(new Uri($"ws://127.0.0.1:{host.Port}/"), CancellationToken.None);
+        Assert.Equal("mcp", client.SubProtocol);
+
+        await SendAsync(client, """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
+        var (message, close) = await ReceiveAsync(client);
+        Assert.Null(close);
+        Assert.Contains("serverInfo", message);
+    }
+
+    [Fact]
     public async Task NothingIsPushedBeforeInitializedAndTheContextArrivesRightAfter()
     {
         // Wire the context push the way IdeNotifier does, to the initialized event, not to connect.

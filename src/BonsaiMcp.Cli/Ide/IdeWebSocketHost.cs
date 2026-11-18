@@ -84,7 +84,9 @@ sealed class IdeWebSocketHost : IDisposable
         WebSocket socket;
         try
         {
-            var upgrade = await context.AcceptWebSocketAsync(subProtocol: null);
+            // The Claude Code CLI requests the "mcp" subprotocol; RFC 6455 obliges the client to
+            // abort unless the handshake echoes one of its offers, so echo mcp (or the first offer).
+            var upgrade = await context.AcceptWebSocketAsync(SelectSubProtocol(context.Request));
             socket = upgrade.WebSocket;
         }
         catch (WebSocketException ex)
@@ -149,6 +151,19 @@ sealed class IdeWebSocketHost : IDisposable
                 Log?.Invoke($"broadcast to one client failed: {ex.Message}");
             }
         }
+    }
+
+    static string? SelectSubProtocol(HttpListenerRequest request)
+    {
+        var offered = request.Headers["Sec-WebSocket-Protocol"];
+        if (string.IsNullOrWhiteSpace(offered))
+        {
+            return null;
+        }
+
+        var protocols = offered.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return protocols.FirstOrDefault(p => p.Equals("mcp", StringComparison.OrdinalIgnoreCase))
+            ?? (protocols.Length > 0 ? protocols[0] : null);
     }
 
     bool TokenMatches(string? presented)
