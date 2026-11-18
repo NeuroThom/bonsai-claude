@@ -101,6 +101,21 @@ no package code ever executes during catalogue scans (metadata-only reflection).
 
 ## Verification notes
 
-Empirical checks against the Claude Code CLI (plan section "Verification", E1 to E6: empty-selection
-context, IDE tool filtering, result encoding, lock pid tolerance, env-var auto-connect,
-`at_mentioned`) are still to be recorded here.
+Verified against Claude Code CLI 2.1.318 on 2026-11-18, end to end with a live Bonsai editor: the
+CLI auto-connects (`--ide` and `/ide`), the input line shows the active workflow chip
+("In multi-speaker.bonsai") and the model answers "which file is open" from the attached context.
+
+- The CLI connects with WebSocket subprotocol `mcp` and aborts the handshake unless the server
+  echoes it (RFC 6455); it authenticates with the `X-Claude-Code-Ide-Authorization` header and
+  sends an `ide_connected` notification after connecting.
+- Server notifications before the client's `notifications/initialized` break the connection; the
+  initial context push must wait for it.
+- The CLI registers its `selection_changed` handler after the connection settles, so a one-shot
+  push can be lost; the daemon re-broadcasts the active context every 10 seconds.
+- E1: an empty-selection `selection_changed` with a `filePath` yields the opened-file context and
+  the input chip. E2: IDE servers only expose `getDiagnostics` to the model (confirmed in a live
+  session), hence the separate `stdio` registration for the Bonsai tools. E5: print mode (`-p`)
+  never attempts an IDE connection, with or without `--ide` and the env vars; auto-connect is an
+  interactive feature.
+- Still to check: E3 oversized results, E4 CLI tolerance of a lock whose pid is alive but not an
+  IDE, E6 `at_mentioned`.

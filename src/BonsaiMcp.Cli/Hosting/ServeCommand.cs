@@ -46,6 +46,8 @@ static class ServeCommand
         registry.AddRange(ideTools.CreateAll());
         registry.Add(Tools.OpenFileTool.Create(() => monitor.Editors));
         var server = new McpServerCore(registry);
+        // The CLI announces itself with this notification right after connecting; nothing to do.
+        server.Dispatcher.Map("ide_connected", static (_, _) => Task.FromResult<System.Text.Json.Nodes.JsonNode?>(null));
         if (verbose)
         {
             server.Dispatcher.Log = Log;
