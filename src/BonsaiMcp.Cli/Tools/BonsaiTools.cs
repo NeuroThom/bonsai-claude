@@ -92,6 +92,7 @@ sealed class BonsaiTools
                 """,
             Handler = (args, ct) => Task.Run(() => GetOperator(args), ct),
         };
+        yield return OpenFileTool.Create(snapshot);
     }
 
     string GetOpenWorkflows()

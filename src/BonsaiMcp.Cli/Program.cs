@@ -45,7 +45,7 @@ static class Program
                 "list" => await ListCommand.RunAsync(rest),
                 "stdio" => await StdioCommand.RunAsync(rest),
                 "serve" => await ServeCommand.RunAsync(rest),
-                "open" => NotImplemented(command),
+                "open" => OpenCommand.Run(rest),
                 _ => Unknown(command),
             };
         }
@@ -54,12 +54,6 @@ static class Program
             Console.Error.WriteLine($"bonsai-mcp {command}: {ex.Message}");
             return 2;
         }
-    }
-
-    static int NotImplemented(string command)
-    {
-        Console.Error.WriteLine($"bonsai-mcp: '{command}' is not implemented yet");
-        return 3;
     }
 
     static int Unknown(string command)

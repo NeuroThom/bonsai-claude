@@ -91,7 +91,9 @@ public class McpServerTests
             """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
         var tools = responses[1].GetProperty("result").GetProperty("tools");
         var names = tools.EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
-        Assert.Equal(new[] { "getOpenWorkflows", "getWorkflow", "getOperatorCatalogue", "getOperator" }, names);
+        Assert.Equal(
+            new[] { "getOpenWorkflows", "getWorkflow", "getOperatorCatalogue", "getOperator", "openFile" },
+            names);
         foreach (var tool in tools.EnumerateArray())
         {
             Assert.False(string.IsNullOrEmpty(tool.GetProperty("description").GetString()));

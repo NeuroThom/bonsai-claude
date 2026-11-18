@@ -44,6 +44,7 @@ static class ServeCommand
         var ideTools = new IdeTools(() => monitor.Editors, extraWorkspaces);
         var registry = new ToolRegistry();
         registry.AddRange(ideTools.CreateAll());
+        registry.Add(Tools.OpenFileTool.Create(() => monitor.Editors));
         var server = new McpServerCore(registry);
         if (verbose)
         {
