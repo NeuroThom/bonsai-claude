@@ -1,0 +1,10 @@
+workflow <fixtures>\includes.bonsai  (Bonsai 2.9.0; 1 node, 1 include, 0 groups)
+description Exercises include resolution: a file that includes itself, a missing file and an embedded resource.
+nodes
+  0 IncludeWorkflow Extensions\Cycle.bonsai  -> Extensions\Cycle.bonsai
+      0 rx:Timer {DueTime=PT0S, Period=PT1S}
+      1 IncludeWorkflow Extensions\Cycle.bonsai  -> Extensions\Cycle.bonsai
+          (include cycle, not expanded again)
+      2 IncludeWorkflow Extensions\Missing.bonsai  (not found)
+      3 IncludeWorkflow Bonsai.Harp:Device.bonsai  (embedded, not expanded)
+      edges 0>1 1>2 2>3

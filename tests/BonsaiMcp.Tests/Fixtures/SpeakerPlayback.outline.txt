@@ -1,0 +1,93 @@
+workflow <fixtures>\SpeakerPlayback.bonsai  (Bonsai 2.9.0; 83 nodes, 0 includes, 4 groups)
+xmlns rx=Bonsai.Reactive;assembly=Bonsai.Core harp=Bonsai.Harp beh=Harp.Behavior p1=Bonsai.Mixer dsp=Bonsai.Dsp
+nodes
+  0 Disable(Annotation) {"Initialises and configures Harp BehaviorBoard for speaker playback"}
+  1 Disable(GroupWorkflow) "BehaviorBoard"
+      0 Annotation {"Receives and stores command messages from the BehaviorBoard"}
+      1 rx:BehaviorSubject<harp:HarpMessage> "BehaviorCommands"
+      2 ExternalizedMapping {PortName}
+      3 Annotation {"Initialises connection to BehaviorBoard and allows for configuration of board p…"}
+      4 beh:Device {OperationMode=Active, OperationLed=On, DumpRegisters=true, VisualIndicators=On, Heartbeat=Disabled, IgnoreErrors=false, PortName=COM3}
+      5 Annotation {"Publishes events received from board to other parts of the workflow"}
+      6 rx:PublishSubject "BehaviorEvents"
+      7 Annotation {"Takes events received from BehaviorBoard"}
+      8 SubscribeSubject "BehaviorEvents"
+      9 Annotation {"Takes limited number of initial event processing events during start up"}
+      10 rx:Take {Count=10}
+      11 Annotation {"Uses final event to trigger configuration of following"}
+      12 rx:TakeLast {Count=1}
+      13 Annotation {"Clears previous digital output to ensure board starts in known state"}
+      14 beh:CreateMessage {MessageType=Write, Payload=beh:CreateOutputClearPayload{OutputClear=DO2}}
+      15 Annotation {"Enables pulse functionality on board"}
+      16 beh:CreateMessage {MessageType=Write, Payload=beh:CreateOutputPulseEnablePayload{OutputPulseEnable=DO2}}
+      17 Annotation {"Sets pulse duration for triggers"}
+      18 beh:CreateMessage {MessageType=Write, Payload=beh:CreatePulseDO2Payload{PulseDO2=500}}
+      19 Annotation {"Combines configuration parameters into single stream"}
+      20 rx:Merge
+      21 Annotation {"Adds delay before sending commands to ensure device is ready"}
+      22 rx:Delay {DueTime=PT0.1S}
+      23 Annotation {"Executes merged command sequence and publishes to board for use"}
+      24 MulticastSubject "BehaviorCommands"
+      edges 0>1 1>4 2>4:2 3>4:3 4>6 5>6:2 7>8 8>10 9>10:2 10>12 11>12:2 12>14 12>16 12>18 13>14:2
+           14>20 15>16:2 16>20:2 17>18:2 18>20:3 19>20:4 20>22 21>22:2 22>24 23>24:2
+  2 Annotation {"Initialises state variables for speakers and auditory playback"}
+  3 GroupWorkflow "InitInputVariables"
+      0 Annotation {"Initialises speaker signal to 0"}
+      1 ByteProperty {Value=0}
+      2 Annotation {"Stores and publishes initialised signal to other places in workflow for usage"}
+      3 rx:BehaviorSubject "SpeakerSignal"
+      4 Annotation {"Initialises auditory started to 0 for continuous usage, without shutting down p…"}
+      5 IntProperty {Value=0}
+      6 Annotation {"Stores and publishes auditory stimulus state to other parts of workflow"}
+      7 rx:BehaviorSubject "AuditoryStarted"
+      edges 0>1 1>3 2>3:2 4>5 5>7 6>7:2
+  4 Annotation {"Initialises audio mixer for speaker output"}
+  5 GroupWorkflow "InitMixer"
+      0 Annotation {"Creates context for multiple speaker configuration and output"}
+      1 p1:CreateMixerContext {HostApi=Windows WDM-KS, DeviceName=Speakers (XMOS xCORE-200 MC (UAC2.0)), SampleRate=44100}
+      2 Annotation {"INitialises and starts mixer content for every speaker in stream for playback"}
+      3 p1:StartMixer
+      4 Annotation {"Stores and broadcasts mixer content for use by other parts of workflow"}
+      5 rx:BehaviorSubject "Mixer"
+      6 Annotation {"Receives buffer data for playback"}
+      7 SubscribeSubject "Buffer"
+      8 Annotation {"Receives mixer content for buffer queueing"}
+      9 SubscribeSubject "Mixer"
+      10 Annotation {"Maps mixer content to QueueBuffer node"}
+      11 PropertyMapping {Mixer}
+      12 Annotation {"Queues audio buffer in mixer for playback to send audio data to speakers"}
+      13 p1:QueueBuffer
+      edges 0>1 1>3 2>3:2 3>5 4>5:2 6>7 7>13 8>9 9>11 10>11:2 11>13:2 12>13:3
+  6 Annotation {"Provides timer for repeated speaker testing"}
+  7 rx:Timer {DueTime=PT0S, Period=PT5S}
+  8 Annotation {"Marks beginning of testing audio"}
+  9 IntProperty {Value=1}
+  10 Annotation {"Broadcasts to other parts of workflow that audio testing has begun"}
+  11 MulticastSubject "AuditoryStarted"
+  12 Annotation {"Generates test tone for speaker testing"}
+  13 rx:SelectMany "CreateAuditoryCue"
+      0 Annotation {"Receives trigger input"}
+      1 WorkflowInput "Source1"
+      2 Annotation {"Converts input to unit for function generator"}
+      3 Unit
+      4 Annotation {"Generates test signal of choice with configurable parameters"}
+      5 dsp:FunctionGenerator {BufferLength=1000, Frequency=400, Waveform=Sine, SampleRate=10000, Depth=F32, Amplitude=1, Offset=0, Phase=0}
+      6 Annotation {"Replicates signal across number of channels present (configurable based on set-…"}
+      7 dsp:Tile {RowTiles=32, ColumnTiles=1}
+      8 Annotation {"Scales audio signal if needed"}
+      9 dsp:ConvertScale {Scale=1, Shift=0}
+      10 Annotation {"Takes one buffer of generated audio stimuli so that one single tone is used"}
+      11 rx:Take {Count=1}
+      12 Annotation {"Outputs generated audio buffer to main workflow"}
+      13 WorkflowOutput
+      edges 0>1 1>3 2>3:2 3>5 4>5:2 5>7 6>7:2 7>9 8>9:2 9>11 10>11:2 11>13 12>13:2
+  14 Annotation {"Provides audio data to broadcasted subject nodes elsewhere in the workflow (i.e…"}
+  15 rx:BehaviorSubject "Buffer"
+  16 Annotation {"Allows processing of audio data before reset"}
+  17 rx:Delay {DueTime=PT0.1S}
+  18 Annotation {"Marks end of audio testing"}
+  19 IntProperty {Value=0}
+  20 Annotation {"Broadcasts to other parts of the workflow that audio testing has ended"}
+  21 MulticastSubject "AuditoryStarted"
+  edges 0>1 2>3 4>5 6>7 7>9 8>9:2 9>11 10>11:2 11>13 12>13:2 13>15 14>15:2 15>17 16>17:2 17>19
+       18>19:2 19>21 20>21:2

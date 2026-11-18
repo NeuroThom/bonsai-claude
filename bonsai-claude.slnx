@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BonsaiMcp.Cli/BonsaiMcp.Cli.csproj" />
+    <Project Path="src/BonsaiMcp/BonsaiMcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BonsaiMcp.Tests/BonsaiMcp.Tests.csproj" />
+  </Folder>
+</Solution>

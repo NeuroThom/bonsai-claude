@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bonsai-mcp</AssemblyName>
+    <RootNamespace>BonsaiMcp.Cli</RootNamespace>
+    <Description>Claude Code integration for the Bonsai editor: IDE bridge daemon and MCP tool server.</Description>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>bonsai-mcp</ToolCommandName>
+    <PackageId>bonsai-mcp</PackageId>
+    <IsPackable>true</IsPackable>
+    <RollForward>LatestMajor</RollForward>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BonsaiMcp\BonsaiMcp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BonsaiMcp.Tests" />
+  </ItemGroup>
+
+</Project>

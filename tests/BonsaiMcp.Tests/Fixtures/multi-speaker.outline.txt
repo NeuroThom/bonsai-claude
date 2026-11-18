@@ -1,0 +1,75 @@
+workflow <fixtures>\multi-speaker.bonsai  (Bonsai 2.9.0; 52 nodes, 1 include, 0 groups)
+xmlns p1=Bonsai.Mixer rx=Bonsai.Reactive;assembly=Bonsai.Core scr=Bonsai.Scripting.Expressions dsp=Bonsai.Dsp p2=;assembly=Extensions sys=System;assembly=mscorlib
+nodes
+  0 p1:CreateMixerContext {SampleRate=44100}
+  1 p1:StartMixer
+  2 rx:BehaviorSubject "Mixer"
+  3 scr:ExpressionTransform {Expression=new( SampleRate as SampleRate, 0.5 * SampleRate as BufferLength)}
+  4 rx:BehaviorSubject "MixerProperties"
+  5 ExternalizedMapping {Value as ChannelCount}
+  6 IntProperty {Value=8}
+  7 rx:BehaviorSubject "ChannelCount"
+  8 SubscribeSubject "MixerProperties"
+  9 MemberSelector {Selector=SampleRate}
+  10 PropertyMapping {SampleRate, BufferLength}
+  11 dsp:FunctionGenerator {BufferLength=44100, Frequency=100, Waveform=Sine, SampleRate=44100, Depth=F32, Amplitude=1, Offset=0, Phase=0}
+  12 SubscribeSubject "ChannelCount"
+  13 PropertyMapping {ChannelCount}
+  14 p2:Broadcast {ChannelCount=8}
+  15 p2:ChannelActivation {Gain=[0.1]}
+  16 SubscribeSubject "MixerProperties"
+  17 PropertyMapping {SampleRate<-SampleRate, BufferLength<-BufferLength}
+  18 dsp:FunctionGenerator {BufferLength=22050, Frequency=1000, Waveform=Sine, SampleRate=44100, Depth=F32, Amplitude=1, Offset=0, Phase=0}
+  19 rx:Take {Count=1}
+  20 SubscribeSubject "MixerProperties"
+  21 MemberSelector {Selector=SampleRate}
+  22 PropertyMapping {SampleRate}
+  23 p2:Envelope {AttackDuration=0.1, ReleaseDuration=0.4, SampleRate=44100}
+  24 p2:MakeBorder {Duration=1, Offset=0.3, BorderType=Constant, Value={Val0=0, Val1=0, Val2=0, Val3=0}, SampleRate=44100}
+  25 SubscribeSubject "ChannelCount"
+  26 PropertyMapping {ChannelCount}
+  27 p2:Broadcast {ChannelCount=8}
+  28 p2:ChannelActivation {Channels=[0], Gain=[0.3]}
+  29 SubscribeSubject "MixerProperties"
+  30 PropertyMapping {SampleRate<-SampleRate, BufferLength<-BufferLength}
+  31 dsp:FunctionGenerator {BufferLength=22050, Frequency=1000, Waveform=Sine, SampleRate=44100, Depth=F32, Amplitude=1, Offset=0, Phase=0}
+  32 rx:Take {Count=1}
+  33 SubscribeSubject "MixerProperties"
+  34 MemberSelector {Selector=SampleRate}
+  35 PropertyMapping {SampleRate}
+  36 p2:Envelope {AttackDuration=0.4, ReleaseDuration=0.1, SampleRate=44100}
+  37 p2:MakeBorder {Duration=1, Offset=0.4, BorderType=Constant, Value={Val0=0, Val1=0, Val2=0, Val3=0}, SampleRate=44100}
+  38 SubscribeSubject "ChannelCount"
+  39 PropertyMapping {ChannelCount}
+  40 p2:Broadcast {ChannelCount=8}
+  41 p2:ChannelActivation {Channels=[1], Gain=[0.3]}
+  42 rx:Zip
+  43 Add
+  44 ExternalizedMapping {Value as FilterKernel}
+  45 PropertySource<dsp:MatrixReader,sys:String> {MemberName=Path}
+  46 IncludeWorkflow Extensions\LoadKernel.bonsai  -> Extensions\LoadKernel.bonsai
+      0 WorkflowInput "Source1"
+      1 rx:SelectMany "LoadKernel"
+          0 WorkflowInput "Source1"
+          1 rx:AsyncSubject "Path"
+          2 SubscribeSubject "ChannelCount"
+          3 PropertyMapping {ChannelCount}
+          4 SubscribeSubject "Path"
+          5 PropertyMapping {Path}
+          6 dsp:MatrixReader {Offset=0, SampleRate=0, ChannelCount=1, BufferLength=0, Depth=F32, Layout=RowMajor}
+          7 SubscribeSubject "Path"
+          8 scr:ExpressionCondition {Expression=!string.IsNullOrEmpty(it)}
+          9 rx:SubscribeWhen
+          10 WorkflowOutput
+          edges 0>1 2>3 3>6 4>5 5>6:2 6>9 7>8 8>9:2 9>10
+      2 WorkflowOutput
+      edges 0>1 1>2
+  47 PropertyMapping {Kernel}
+  48 p2:FirFilter {Anchor=-1}
+  49 SubscribeSubject "Mixer"
+  50 PropertyMapping {Mixer}
+  51 p1:QueueBuffer
+  edges 0>1 1>2 2>3 3>4 5>6 6>7 8>9 9>10 10>11 11>14 12>13 13>14:2 14>15 15>42 16>17 17>18 18>19
+       19>23 20>21 21>22 22>23:2 22>24:2 23>24 24>27 25>26 26>27:2 27>28 28>42:2 29>30 30>31 31>32
+       32>36 33>34 34>35 35>36:2 35>37:2 36>37 37>40 38>39 39>40:2 40>41 41>42:3 42>43 43>48 44>45
+       45>46 46>47 47>48:2 48>51 49>50 50>51:2
