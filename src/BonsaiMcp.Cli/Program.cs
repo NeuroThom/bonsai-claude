@@ -12,7 +12,7 @@ static class Program
         commands
           serve            run the IDE bridge daemon (lock file + WebSocket) for Claude Code auto-detection
           stdio            run the MCP tool server over stdio (what `claude mcp add` spawns)
-          list             list running Bonsai editors and their open workflows
+          list             list running Bonsai editors and their open workflows (--json, --watch, --windows)
           outline <file>   print the outline of a .bonsai workflow
           scan <dir>       print the operator catalogue for a Bonsai project directory
           open <file>      open or focus a workflow in the Bonsai editor
@@ -40,7 +40,8 @@ static class Program
                 "doctor" => await DoctorCommand.RunAsync(rest),
                 "outline" => OutlineCommand.Run(rest),
                 "scan" => ScanCommand.Run(rest),
-                "serve" or "stdio" or "list" or "open" => NotImplemented(command),
+                "list" => await ListCommand.RunAsync(rest),
+                "serve" or "stdio" or "open" => NotImplemented(command),
                 _ => Unknown(command),
             };
         }

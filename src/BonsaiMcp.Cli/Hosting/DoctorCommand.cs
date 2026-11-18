@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using BonsaiMcp.Editors;
 
 namespace BonsaiMcp.Cli.Hosting;
 
@@ -20,7 +21,13 @@ static class DoctorCommand
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bonsai", "Bonsai.exe");
         Console.WriteLine($"bonsai.exe       {globalBonsai}  {(File.Exists(globalBonsai) ? "found" : "missing")}");
 
-        Console.WriteLine("editors          (detection not implemented yet)");
+        var editors = EditorDetector.Snapshot();
+        Console.WriteLine($"editors          {editors.Count} running");
+        foreach (var editor in editors)
+        {
+            Console.WriteLine($"  pid {editor.Pid}  {editor.FilePath ?? editor.FileName ?? "(untitled)"}{(editor.IsDirty ? "  dirty" : "")}{(editor.IsRunning ? "  running" : "")}{(editor.IsActive ? "  active" : "")}");
+        }
+
         return Task.FromResult(0);
     }
 
