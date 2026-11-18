@@ -7,31 +7,45 @@ namespace BonsaiMcp.Cli.Ide;
 /// <summary>
 /// Pushes the active-file context to Claude Code as <c>selection_changed</c> notifications: to a
 /// client right after it completes the MCP handshake (never earlier, the lifecycle forbids
-/// notifications before initialized), when a different editor becomes active and when the active
-/// editor's file changes. Bonsai has no text selection, so the payload is an empty selection on the
-/// active workflow, which is what makes the CLI show "the current file" context line.
+/// notifications before initialized), when a different editor becomes active, when the active
+/// editor's file changes, and on a slow heartbeat. The heartbeat matters: the CLI wires its
+/// notification handler from UI code after the connection settles, so a single early push can land
+/// before anyone listens and be dropped; VS Code masks that by re-sending on every editor event,
+/// which Bonsai has no equivalent of. Bonsai has no text selection either, so the payload is an
+/// empty selection on the active workflow, which the CLI renders as "the user opened this file".
 /// </summary>
 sealed class IdeNotifier : IDisposable
 {
+    public static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(10);
+
     readonly EditorMonitor monitor;
     readonly IdeWebSocketHost host;
     readonly Mcp.McpServerCore server;
+    readonly Func<EditorInfo?> activeEditor;
+    readonly CancellationTokenSource cancellation = new();
     readonly object gate = new();
     string? lastNotifiedPath;
 
-    public IdeNotifier(EditorMonitor monitor, IdeWebSocketHost host, Mcp.McpServerCore server)
+    public IdeNotifier(
+        EditorMonitor monitor,
+        IdeWebSocketHost host,
+        Mcp.McpServerCore server,
+        TimeSpan? refreshInterval = null,
+        Func<EditorInfo?>? activeEditor = null)
     {
         this.monitor = monitor;
         this.host = host;
         this.server = server;
+        this.activeEditor = activeEditor ?? (() => monitor.ActiveEditor);
         monitor.ActiveChanged += OnActiveChanged;
         monitor.Changed += OnChanged;
         server.ClientInitialized += OnClientInitialized;
+        _ = RefreshLoopAsync(refreshInterval ?? DefaultRefreshInterval);
     }
 
     async Task OnClientInitialized(IJsonRpcChannel client)
     {
-        var active = monitor.ActiveEditor;
+        var active = activeEditor();
         if (active?.FilePath != null)
         {
             await client.WriteAsync(SelectionChanged(active.FilePath), CancellationToken.None);
@@ -68,6 +82,26 @@ sealed class IdeNotifier : IDisposable
         }
     }
 
+    /// <summary>Re-sends the current context so a push dropped during connect heals itself.</summary>
+    async Task RefreshLoopAsync(TimeSpan interval)
+    {
+        using var timer = new PeriodicTimer(interval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellation.Token))
+            {
+                var path = activeEditor()?.FilePath;
+                if (path != null && host.ClientCount > 0)
+                {
+                    await host.BroadcastAsync(SelectionChanged(path));
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     static string SelectionChanged(string filePath)
     {
         var zero = new JsonObject { ["line"] = 0, ["character"] = 0 };
@@ -87,6 +121,8 @@ sealed class IdeNotifier : IDisposable
 
     public void Dispose()
     {
+        cancellation.Cancel();
+        cancellation.Dispose();
         monitor.ActiveChanged -= OnActiveChanged;
         monitor.Changed -= OnChanged;
         server.ClientInitialized -= OnClientInitialized;

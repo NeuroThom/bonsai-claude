@@ -223,6 +223,36 @@ public class IdeBridgeTests : IDisposable
         var (message, _) = await ReceiveAsync(client);
         Assert.Contains("selection_changed", message);
     }
+
+    [Fact]
+    public async Task HeartbeatRepushesTheActiveContextToLateSubscribers()
+    {
+        // The CLI subscribes to notifications after the connection settles, so a client that missed
+        // the initialized push must still receive the context from the periodic refresh.
+        using var monitor = new EditorMonitor(TimeSpan.FromHours(1));
+        using var notifier = new IdeNotifier(
+            monitor, host, server,
+            refreshInterval: TimeSpan.FromMilliseconds(200),
+            activeEditor: () => Editor);
+
+        using var client = await ConnectAsync(token);
+        await RequestAsync(client, """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}""");
+
+        // Drain until a heartbeat selection_changed arrives (the initialized push may come first).
+        for (var i = 0; i < 4; i++)
+        {
+            var (message, close) = await ReceiveAsync(client);
+            Assert.Null(close);
+            if (message!.Contains("selection_changed") && message.Contains("x.bonsai"))
+            {
+                var (again, _) = await ReceiveAsync(client);
+                Assert.Contains("selection_changed", again);
+                return;
+            }
+        }
+
+        Assert.Fail("no heartbeat selection_changed arrived");
+    }
 }
 
 public class IdeLockFileTests
