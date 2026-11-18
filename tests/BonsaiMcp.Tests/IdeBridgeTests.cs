@@ -25,6 +25,7 @@ public class IdeBridgeTests : IDisposable
         IsActive = true,
     };
 
+    readonly McpServerCore server;
     readonly IdeWebSocketHost host;
     readonly string token = "0123456789abcdef0123456789abcdef";
 
@@ -33,7 +34,8 @@ public class IdeBridgeTests : IDisposable
         var tools = new IdeTools(() => [Editor]);
         var registry = new ToolRegistry();
         registry.AddRange(tools.CreateAll());
-        host = new IdeWebSocketHost(port: 0, token, new McpServerCore(registry));
+        server = new McpServerCore(registry);
+        host = new IdeWebSocketHost(port: 0, token, server);
         host.Start();
     }
 
@@ -169,6 +171,30 @@ public class IdeBridgeTests : IDisposable
         var diagnostics = await RequestAsync(client,
             """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"getDiagnostics"}}""");
         Assert.Equal("[]", ToolText(diagnostics));
+    }
+
+    [Fact]
+    public async Task NothingIsPushedBeforeInitializedAndTheContextArrivesRightAfter()
+    {
+        // Wire the context push the way IdeNotifier does, to the initialized event, not to connect.
+        server.ClientInitialized += channel => channel.WriteAsync(
+            """{"jsonrpc":"2.0","method":"selection_changed","params":{"filePath":"C:\\lab\\examples\\x.bonsai"}}""",
+            CancellationToken.None);
+
+        using var client = await ConnectAsync(token);
+
+        // Before the handshake the connection must stay silent toward the client.
+        var sniff = ReceiveAsync(client);
+        await Task.Delay(300);
+        Assert.False(sniff.IsCompleted, "server pushed a message before initialize");
+
+        await SendAsync(client, """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
+        var (initialize, _) = await sniff;
+        Assert.Contains("\"serverInfo\"", initialize);
+
+        await SendAsync(client, """{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        var (pushed, _) = await ReceiveAsync(client);
+        Assert.Contains("selection_changed", pushed);
     }
 
     [Fact]

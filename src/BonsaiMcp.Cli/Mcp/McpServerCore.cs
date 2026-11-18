@@ -36,6 +36,13 @@ sealed class McpServerCore
     /// <summary>Exposed so hosts can map extra methods and set the log sink.</summary>
     public JsonRpcDispatcher Dispatcher { get; }
 
+    /// <summary>
+    /// Raised for a channel right after its client sends <c>notifications/initialized</c>. This is
+    /// the earliest moment the protocol allows server notifications, so the initial editor context
+    /// push hooks here, never on raw connect.
+    /// </summary>
+    public event Func<IJsonRpcChannel, Task>? ClientInitialized;
+
     public static string ServerVersion { get; } =
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
@@ -64,6 +71,35 @@ sealed class McpServerCore
             {
                 await channel.WriteAsync(response, cancellationToken);
             }
+
+            if (ClientInitialized is { } initialized && IsInitializedNotification(message))
+            {
+                try
+                {
+                    await initialized(channel);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Dispatcher.Log?.Invoke($"ClientInitialized handler: {ex.Message}");
+                }
+            }
+        }
+    }
+
+    static bool IsInitializedNotification(string message)
+    {
+        if (!message.Contains("notifications/initialized", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        try
+        {
+            return JsonRpcMessage.Parse(message).Method == "notifications/initialized";
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

@@ -36,9 +36,6 @@ sealed class IdeWebSocketHost : IDisposable
     /// <summary>Called with a line for the server log; wire to stderr, never stdout.</summary>
     public Action<string>? Log { get; set; }
 
-    /// <summary>Raised after a client authenticates, before its serving loop starts.</summary>
-    public event Func<IJsonRpcChannel, Task>? ClientConnected;
-
     public int ClientCount
     {
         get
@@ -114,11 +111,6 @@ sealed class IdeWebSocketHost : IDisposable
         Log?.Invoke("client connected");
         try
         {
-            if (ClientConnected is { } connected)
-            {
-                await connected(channel);
-            }
-
             await server.RunAsync(channel, cancellation.Token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

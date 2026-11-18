@@ -78,7 +78,7 @@ static class ServeCommand
             return 1;
         }
 
-        using var notifier = new IdeNotifier(monitor, host);
+        using var notifier = new IdeNotifier(monitor, host, server);
         using var stopped = new CancellationTokenSource();
 
         // Every exit path deletes the lock; Delete is idempotent so overlapping calls are fine.
