@@ -11,7 +11,15 @@ Claude Code integration for the [Bonsai](https://bonsai-rx.org) visual programmi
   workflows, a token-efficient outline of any `.bonsai` file, the catalogue of operators installed in
   a project, and a way to open a workflow in the editor.
 
-Status: early development. Bonsai 2.9.x, no editor changes required.
+Status: early development. Bonsai 2.9.x, no editor changes required. Read-only in v1: nothing edits
+or saves workflows.
+
+## Requirements
+
+- Windows, .NET 8 runtime (SDK 10 to build; `global.json` pins it).
+- Bonsai 2.9.x, either the global install (`%LOCALAPPDATA%\Bonsai\Bonsai.exe`) or per-project
+  `.bonsai` environments.
+- Claude Code (CLI, VS Code extension or desktop app).
 
 ## Build
 
@@ -19,3 +27,80 @@ Status: early development. Bonsai 2.9.x, no editor changes required.
 dotnet build
 dotnet test
 ```
+
+The executable lands at `src\BonsaiMcp.Cli\bin\Debug\net8.0-windows\bonsai-mcp.exe`.
+
+## Set up with Claude Code
+
+Register the MCP tool server once (user scope makes it available in every project):
+
+```
+claude mcp add --scope user bonsai -- <path-to>\bonsai-mcp.exe stdio
+```
+
+`claude mcp list` should then show `bonsai: ... - Connected`. The tools appear to the model as
+`mcp__bonsai__getOpenWorkflows` and friends; no daemon is needed for them, detection runs inside the
+stdio server.
+
+For the IDE-style integration (auto-detection plus "the user opened this workflow" context pushed to
+the session), run the bridge daemon:
+
+```
+bonsai-mcp serve            # foreground, Ctrl+C to stop
+bonsai-mcp serve --detach   # background daemon
+```
+
+Then connect from a Claude Code session with `/ide` and pick "Bonsai". To connect automatically
+without `/ide`, set `CLAUDE_CODE_SSE_PORT=35701` and `ENABLE_IDE_INTEGRATION=true` in the shell you
+start `claude` from. Inside a VS Code terminal those variables already point at VS Code, so use
+`/ide` there instead.
+
+Note: Claude Code only exposes `getDiagnostics` from IDE servers to the model, which is why the
+Bonsai tools live on the separate `stdio` registration. The daemon's value is auto-detection and the
+active-file context.
+
+## Commands
+
+- `bonsai-mcp list [--json] [--watch] [--windows]`: the running Bonsai editors and the workflow,
+  dirty, running and active state of each.
+- `bonsai-mcp outline <file.bonsai> [--xml] [--no-includes] [--no-props] [--depth n]`: compact
+  one-line-per-node outline of a workflow (about 30% of the XML size, includes expanded inline).
+- `bonsai-mcp scan <dir> [--namespace ns] [--filter text] [--category c] [--operator name] [--all]
+  [--refresh] [--errors]`: the operator catalogue of a Bonsai project, read from its
+  `.bonsai\Bonsai.config` packages.
+- `bonsai-mcp open <file.bonsai> [--no-focus] [--bonsai-exe <path>]`: focus the editor that has the
+  file open, or launch the project's Bonsai environment. Never starts a second editor for the same
+  file.
+- `bonsai-mcp stdio [--verbose]`: the MCP server Claude Code spawns.
+- `bonsai-mcp serve [--port n] [--workspace dir] [--verbose] [--detach]`: the IDE bridge daemon
+  (lock file in `~/.claude/ide` plus a loopback WebSocket, auth token checked on every connection).
+- `bonsai-mcp doctor`: environment report (lock directory, port, Bonsai.exe, running editors).
+
+## MCP tools
+
+On the `bonsai` server (what the model uses):
+
+- `getOpenWorkflows`: the running editors as JSON (path, dirty, running, active, project and git
+  roots).
+- `getWorkflow {path?, format?, resolveIncludes?, maxDepth?, includeProperties?}`: outline (default)
+  or raw XML of a workflow; without a path, the active editor's workflow.
+- `getOperatorCatalogue {projectDir?, workflowPath?, filter?, namespace?, category?, refresh?}`:
+  namespace index when unfiltered, matching operators one per line otherwise.
+- `getOperator {name, projectDir?}`: one operator's properties, defaults, enum values, xmlns and the
+  XML form to paste into a workflow.
+- `openFile {filePath, makeFrontmost?}`: focus or launch the editor on a workflow.
+
+## How detection works
+
+The Bonsai editor UI is a child process launched with `--@pipe` whose working directory is the
+workflow directory. `bonsai-mcp` finds those processes, reads their working directory and command
+line from the process environment block, and parses the main window title
+(`<file>.bonsai[*][ (Running)] - Bonsai`) for the file name, dirty and running flags. The project
+root is the nearest ancestor with a `.bonsai\Bonsai.config`. No code is injected into the editor and
+no package code ever executes during catalogue scans (metadata-only reflection).
+
+## Verification notes
+
+Empirical checks against the Claude Code CLI (plan section "Verification", E1 to E6: empty-selection
+context, IDE tool filtering, result encoding, lock pid tolerance, env-var auto-connect,
+`at_mentioned`) are still to be recorded here.
