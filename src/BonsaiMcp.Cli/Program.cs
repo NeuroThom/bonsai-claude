@@ -19,8 +19,10 @@ static class Program
           doctor           report the environment: lock directory, port, Bonsai.exe, editors
 
         options
-          --port <n>       IDE bridge port (default 35701, env BONSAI_MCP_PORT)
-          --help           show this message
+          --port <n>        IDE bridge port (default 35701, env BONSAI_MCP_PORT)
+          --workspace <dir> extra workspace folder for the IDE lock (serve, repeatable)
+          --verbose         log protocol traffic to stderr (serve, stdio)
+          --help            show this message
         """;
 
     static async Task<int> Main(string[] args)
@@ -42,7 +44,8 @@ static class Program
                 "scan" => ScanCommand.Run(rest),
                 "list" => await ListCommand.RunAsync(rest),
                 "stdio" => await StdioCommand.RunAsync(rest),
-                "serve" or "open" => NotImplemented(command),
+                "serve" => await ServeCommand.RunAsync(rest),
+                "open" => NotImplemented(command),
                 _ => Unknown(command),
             };
         }
