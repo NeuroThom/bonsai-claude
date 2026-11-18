@@ -1,0 +1,261 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using BonsaiMcp.Catalogue;
+using BonsaiMcp.Cli.Mcp;
+using BonsaiMcp.Editors;
+using BonsaiMcp.Project;
+using BonsaiMcp.Workflow;
+
+namespace BonsaiMcp.Cli.Tools;
+
+/// <summary>
+/// The Bonsai MCP tools: open workflows, workflow outline, operator catalogue and operator detail.
+/// All read-only in v1. Defaults resolve against the active editor so "the workflow" and
+/// "this project" need no arguments when one editor is in front.
+/// </summary>
+sealed class BonsaiTools
+{
+    /// <summary>Raw XML beyond this size is refused in favour of the outline.</summary>
+    public const int MaxXmlBytes = 200_000;
+
+    readonly Func<IReadOnlyList<EditorInfo>> snapshot;
+    readonly CatalogueCache cache = new();
+
+    /// <summary>
+    /// <paramref name="snapshot"/> supplies the current editors; pass <see cref="EditorMonitor.Refresh"/>
+    /// from a long-lived monitor so the sticky active flag survives the terminal taking focus.
+    /// </summary>
+    public BonsaiTools(Func<IReadOnlyList<EditorInfo>>? snapshot = null)
+    {
+        this.snapshot = snapshot ?? EditorDetector.Snapshot;
+    }
+
+    public IEnumerable<ToolDefinition> CreateAll()
+    {
+        yield return new ToolDefinition
+        {
+            Name = "getOpenWorkflows",
+            Description = "List the running Bonsai editors and the workflow each one has open: file path, "
+                + "dirty/running/active state, project root, Bonsai.config and git root. Returns a JSON "
+                + "array, empty when no editor is running.",
+            InputSchemaJson = """{"type":"object","properties":{},"additionalProperties":false}""",
+            Handler = (args, ct) => Task.FromResult(GetOpenWorkflows()),
+        };
+        yield return new ToolDefinition
+        {
+            Name = "getWorkflow",
+            Description = "Read a .bonsai workflow as a compact outline (default) or raw XML. The outline "
+                + "prints one node per line with xmlns prefixes, property values, edges and expanded "
+                + "IncludeWorkflow targets. Without a path it reads the workflow open in the active Bonsai editor.",
+            InputSchemaJson = """
+                {"type":"object","properties":{
+                  "path":{"type":"string","description":"Path of the .bonsai file. Defaults to the active editor's workflow."},
+                  "format":{"type":"string","enum":["outline","xml"],"description":"outline (default) or the raw XML file."},
+                  "resolveIncludes":{"type":"boolean","description":"Expand IncludeWorkflow nodes inline (default true)."},
+                  "maxDepth":{"type":"integer","description":"How many levels of groups and includes to expand (default 3)."},
+                  "includeProperties":{"type":"boolean","description":"Print operator property values (default true)."}
+                },"additionalProperties":false}
+                """,
+            Handler = (args, ct) => Task.FromResult(GetWorkflow(args)),
+        };
+        yield return new ToolDefinition
+        {
+            Name = "getOperatorCatalogue",
+            Description = "List the Bonsai operators installed in a project (read from its .bonsai/Bonsai.config "
+                + "packages). With no filter it returns a compact namespace index; pass filter, namespace or "
+                + "category to list matching operators one per line with their xmlns declaration. The first "
+                + "scan of a project takes a few seconds; later calls hit a cache.",
+            InputSchemaJson = """
+                {"type":"object","properties":{
+                  "projectDir":{"type":"string","description":"Project directory (with .bonsai/Bonsai.config at or above it). Defaults to the active editor's project, else the current directory."},
+                  "workflowPath":{"type":"string","description":"A workflow whose project to scan; alternative to projectDir."},
+                  "filter":{"type":"string","description":"Case-insensitive substring match on operator name, namespace and summary."},
+                  "namespace":{"type":"string","description":"Only namespaces containing this text."},
+                  "category":{"type":"string","description":"Only operators in this category, for example Source, Transform, Sink, Combinator."},
+                  "refresh":{"type":"boolean","description":"Rescan even when a cached catalogue exists."}
+                },"additionalProperties":false}
+                """,
+            Handler = (args, ct) => Task.Run(() => GetOperatorCatalogue(args), ct),
+        };
+        yield return new ToolDefinition
+        {
+            Name = "getOperator",
+            Description = "Everything about one installed operator: summary, properties with types, defaults "
+                + "and enum values, categories, the xmlns declaration and the exact XML form to paste into a "
+                + "workflow file.",
+            InputSchemaJson = """
+                {"type":"object","required":["name"],"properties":{
+                  "name":{"type":"string","description":"Operator name, xsi:type name or full type name (case-insensitive)."},
+                  "projectDir":{"type":"string","description":"Project directory. Defaults to the active editor's project, else the current directory."},
+                  "workflowPath":{"type":"string","description":"A workflow whose project to search; alternative to projectDir."}
+                },"additionalProperties":false}
+                """,
+            Handler = (args, ct) => Task.Run(() => GetOperator(args), ct),
+        };
+    }
+
+    string GetOpenWorkflows()
+    {
+        var editors = snapshot();
+        var result = new JsonArray();
+        foreach (var editor in editors)
+        {
+            result.Add(new JsonObject
+            {
+                ["pid"] = editor.Pid,
+                ["fileName"] = editor.FileName,
+                ["filePath"] = editor.FilePath,
+                ["directory"] = editor.Directory,
+                ["isDirty"] = editor.IsDirty,
+                ["isRunning"] = editor.IsRunning,
+                ["isActive"] = editor.IsActive,
+                ["projectRoot"] = editor.ProjectRoot,
+                ["bonsaiConfig"] = editor.BonsaiConfig,
+                ["gitRoot"] = editor.GitRoot,
+            });
+        }
+
+        return result.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    string GetWorkflow(JsonElement? args)
+    {
+        var path = GetString(args, "path") ?? ActiveWorkflowPath();
+        path = Path.GetFullPath(path);
+        if (!File.Exists(path))
+        {
+            throw new ToolException($"workflow not found: {path}");
+        }
+
+        var format = GetString(args, "format") ?? "outline";
+        if (format == "xml")
+        {
+            var length = new FileInfo(path).Length;
+            if (length > MaxXmlBytes)
+            {
+                throw new ToolException(
+                    $"{path} is {length / 1024} KB of XML; use format \"outline\" for a readable summary");
+            }
+
+            return File.ReadAllText(path);
+        }
+
+        if (format != "outline")
+        {
+            throw new ToolException($"unknown format '{format}'; use \"outline\" or \"xml\"");
+        }
+
+        var options = new OutlineOptions
+        {
+            ResolveIncludes = GetBool(args, "resolveIncludes") ?? true,
+            MaxDepth = GetInt(args, "maxDepth") ?? 3,
+            IncludeProperties = GetBool(args, "includeProperties") ?? true,
+        };
+        var document = WorkflowDocument.Load(path);
+        var resolver = new IncludeResolver(ProjectLocator.FindProjectRoot(path));
+        return WorkflowOutline.Write(document, options, resolver);
+    }
+
+    string GetOperatorCatalogue(JsonElement? args)
+    {
+        var catalogue = LoadCatalogue(args);
+        return CatalogueFormatter.FormatList(
+            catalogue,
+            GetString(args, "filter"),
+            GetString(args, "namespace"),
+            GetString(args, "category"));
+    }
+
+    string GetOperator(JsonElement? args)
+    {
+        var name = GetString(args, "name")
+            ?? throw new ToolException("getOperator needs a name");
+        var catalogue = LoadCatalogue(args);
+        var matches = catalogue.Operators
+            .Where(o => o.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || o.XmlName.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || o.TypeFullName.Equals(name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 0)
+        {
+            var near = catalogue.Operators
+                .Where(o => o.Name.Contains(name, StringComparison.OrdinalIgnoreCase))
+                .Select(o => o.Namespace.Length > 0 ? o.Namespace + "." + o.Name : o.Name)
+                .Distinct()
+                .Take(10)
+                .ToList();
+            throw new ToolException(near.Count == 0
+                ? $"no operator named '{name}' in {catalogue.ProjectRoot}"
+                : $"no operator named '{name}' in {catalogue.ProjectRoot}; close matches: {string.Join(", ", near)}");
+        }
+
+        return string.Join("\n", matches.Select(CatalogueFormatter.FormatOperator));
+    }
+
+    Catalogue.Catalogue LoadCatalogue(JsonElement? args)
+    {
+        var target = GetString(args, "projectDir")
+            ?? GetString(args, "workflowPath")
+            ?? ActiveProjectAnchor()
+            ?? Environment.CurrentDirectory;
+        var config = BonsaiConfig.Find(target)
+            ?? throw new ToolException($"no .bonsai/Bonsai.config found at or above '{target}'; "
+                + "pass projectDir pointing into a Bonsai project");
+        return cache.GetOrScan(config, GetBool(args, "refresh") ?? false);
+    }
+
+    /// <summary>The active editor's workflow, else the only open workflow, else a clear error.</summary>
+    string ActiveWorkflowPath()
+    {
+        var editors = snapshot();
+        var active = editors.FirstOrDefault(e => e.IsActive && e.FilePath != null);
+        if (active != null)
+        {
+            return active.FilePath!;
+        }
+
+        var open = editors.Where(e => e.FilePath != null).ToList();
+        return open switch
+        {
+            [] => throw new ToolException("no path given and no Bonsai editor has a workflow open"),
+            [var only] => only.FilePath!,
+            _ => throw new ToolException("no path given and several workflows are open: "
+                + string.Join(", ", open.Select(e => e.FilePath))),
+        };
+    }
+
+    string? ActiveProjectAnchor()
+    {
+        var editors = snapshot();
+        var active = editors.FirstOrDefault(e => e.IsActive) ?? editors.FirstOrDefault();
+        return active?.FilePath ?? active?.Directory;
+    }
+
+    static string? GetString(JsonElement? args, string name)
+    {
+        return args is { ValueKind: JsonValueKind.Object } a
+            && a.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
+    static bool? GetBool(JsonElement? args, string name)
+    {
+        return args is { ValueKind: JsonValueKind.Object } a
+            && a.TryGetProperty(name, out var value)
+            && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : null;
+    }
+
+    static int? GetInt(JsonElement? args, string name)
+    {
+        return args is { ValueKind: JsonValueKind.Object } a
+            && a.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out var number)
+            ? number
+            : null;
+    }
+}

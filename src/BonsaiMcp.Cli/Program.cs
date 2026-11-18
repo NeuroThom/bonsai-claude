@@ -41,7 +41,8 @@ static class Program
                 "outline" => OutlineCommand.Run(rest),
                 "scan" => ScanCommand.Run(rest),
                 "list" => await ListCommand.RunAsync(rest),
-                "serve" or "stdio" or "open" => NotImplemented(command),
+                "stdio" => await StdioCommand.RunAsync(rest),
+                "serve" or "open" => NotImplemented(command),
                 _ => Unknown(command),
             };
         }
