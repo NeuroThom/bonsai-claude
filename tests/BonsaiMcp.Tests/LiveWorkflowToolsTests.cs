@@ -498,6 +498,11 @@ public class LiveWorkflowToolsTests : IDisposable
         Assert.Contains("\"dryRun\"", schema);
         Assert.Contains("read only", schema);
         Assert.Equal("object", JsonDocument.Parse(schema).RootElement.GetProperty("type").GetString());
+
+        // The editor toolbox matches a plain or a fully qualified name, never the xmlns prefixed
+        // form, so naming that form here sent the model straight into an error.
+        Assert.Contains("Bonsai.Reactive.Timer", schema);
+        Assert.DoesNotContain("rx:Timer", schema);
     }
 
     /// <summary>Drives the tools over the stdio protocol, the way <see cref="McpServerTests"/> does.</summary>

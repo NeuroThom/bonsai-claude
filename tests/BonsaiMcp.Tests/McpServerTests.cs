@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using BonsaiMcp.Bridge.JsonRpc;
 using BonsaiMcp.Bridge.Mcp;
+using BonsaiMcp.Cli.Live;
 using BonsaiMcp.Cli.Tools;
 using BonsaiMcp.Editors;
 
@@ -17,10 +18,21 @@ public class McpServerTests
 
     static string Fixture(string name) => Path.Combine(Fixtures, name);
 
+    /// <summary>
+    /// A bridge locator that finds no live editor, because its endpoint directory is one no editor
+    /// writes to. Without it these tests read the workflow from whichever editor this machine
+    /// happens to be running, which is a true answer but not the one under test.
+    /// </summary>
+    static BridgeLocator NoLiveEditors(IReadOnlyList<EditorInfo> editors)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "bonsai-mcp-tests", Path.GetRandomFileName());
+        return new BridgeLocator(() => editors, directory, "bonsai-mcp-no-such-process");
+    }
+
     /// <summary>Feeds the messages to a fresh server and returns one parsed response per request.</summary>
     static async Task<List<JsonElement>> RunSessionAsync(IReadOnlyList<EditorInfo> editors, params string[] messages)
     {
-        var tools = new BonsaiTools(() => editors);
+        var tools = new BonsaiTools(() => editors, NoLiveEditors(editors));
         var registry = new ToolRegistry();
         registry.AddRange(tools.CreateAll());
         var server = new McpServerCore(registry, "test instructions");

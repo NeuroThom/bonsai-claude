@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Windows.Forms;
+using System.Xml;
+using System.Xml.Linq;
 using Bonsai.Design;
 using Bonsai.Expressions;
 using BonsaiMcp.Bridge.Live;
@@ -30,6 +33,9 @@ namespace Bonsai.ClaudeCode
         const int EditorTimeout = 15000;
         const string DefaultDescription = "Claude Code workflow edit";
         const string GroupNameProperty = "Name";
+        const string ClrNamespacePrefix = "clr-namespace:";
+        const char PrefixSeparator = ':';
+        const int MaxSuggestions = 5;
 
         readonly IWorkflowEditingService editingService;
         readonly IWorkflowSelectionService selectionService;
@@ -86,10 +92,26 @@ namespace Bonsai.ClaudeCode
 
         void Application_EnterThreadModal(object sender, EventArgs e)
         {
-            Interlocked.Increment(ref modalDepth);
+            EnterDialog();
         }
 
         void Application_LeaveThreadModal(object sender, EventArgs e)
+        {
+            LeaveDialog();
+        }
+
+        /// <summary>
+        /// Counts one dialog the editor has opened. The editor raises this through
+        /// <see cref="Application.EnterThreadModal"/>, and the tests call it directly, which is the
+        /// only way to put the service behind a dialog without a message loop.
+        /// </summary>
+        internal void EnterDialog()
+        {
+            Interlocked.Increment(ref modalDepth);
+        }
+
+        /// <summary>Counts one dialog the editor has closed. See <see cref="EnterDialog"/>.</summary>
+        internal void LeaveDialog()
         {
             if (Interlocked.Decrement(ref modalDepth) < 0)
             {
@@ -344,7 +366,11 @@ namespace Bonsai.ClaudeCode
                 case LiveWorkflowContract.EditKinds.CreateNode:
                     Record(
                         edit,
-                        editingService.CreateNode(workflowPath, edit.Operator, Target(edit.After, aliases), edit.Branch),
+                        editingService.CreateNode(
+                            workflowPath,
+                            ResolveOperatorName(edit),
+                            Target(edit.After, aliases),
+                            edit.Branch),
                         aliases,
                         created);
                     break;
@@ -554,6 +580,125 @@ namespace Bonsai.ClaudeCode
 
         #endregion
 
+        #region Operator names
+
+        /// <summary>
+        /// The name to create the operator by. The toolbox knows an operator by its plain name and
+        /// by its fully qualified name, never by the xmlns prefixed name the outline prints, so a
+        /// prefixed name the toolbox does not know is resolved against the namespaces the open
+        /// workflow declares and looked up again. A caller reading an outline and writing back what
+        /// it read is then understood instead of being told the operator does not exist.
+        /// </summary>
+        string ResolveOperatorName(WorkflowEdit edit)
+        {
+            var operatorName = edit.Operator;
+            if (editingService.FindOperators(operatorName, 1).Count > 0)
+            {
+                return operatorName;
+            }
+
+            var separator = operatorName.IndexOf(PrefixSeparator);
+            if (separator <= 0 || separator == operatorName.Length - 1)
+            {
+                return operatorName;
+            }
+
+            var prefix = operatorName.Substring(0, separator);
+            var localName = operatorName.Substring(separator + 1);
+            var namespaceName = FindClrNamespace(prefix);
+            if (namespaceName == null)
+            {
+                throw new ToolException(
+                    "edit " + edit.Index + " names the operator '" + operatorName + "' by the xmlns prefix '"
+                    + prefix + "', which the open workflow does not declare as an operator namespace. Name "
+                    + "the operator the way the toolbox does, either '" + localName + "' or the fully "
+                    + "qualified name" + Suggestions(localName));
+            }
+
+            return namespaceName + "." + localName;
+        }
+
+        /// <summary>
+        /// The CLR namespace the specified xmlns prefix stands for in the open workflow, or null
+        /// when the workflow declares no such prefix, or declares it for something other than a
+        /// CLR namespace.
+        /// </summary>
+        string FindClrNamespace(string prefix)
+        {
+            string xml;
+            try
+            {
+                xml = editingService.GetWorkflowXml(string.Empty);
+            }
+            catch (WorkflowEditException)
+            {
+                return null;
+            }
+
+            XElement root;
+            try
+            {
+                using (var reader = new StringReader(xml))
+                {
+                    root = XDocument.Load(reader).Root;
+                }
+            }
+            catch (XmlException)
+            {
+                return null;
+            }
+
+            if (root == null)
+            {
+                return null;
+            }
+
+            var declared = root.GetNamespaceOfPrefix(prefix);
+            if (declared == null || !declared.NamespaceName.StartsWith(ClrNamespacePrefix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            // the declaration reads clr-namespace:Some.Namespace;assembly=Some.Assembly
+            var namespaceName = declared.NamespaceName.Substring(ClrNamespacePrefix.Length);
+            var end = namespaceName.IndexOf(';');
+            if (end >= 0)
+            {
+                namespaceName = namespaceName.Substring(0, end);
+            }
+
+            return namespaceName.Length > 0 ? namespaceName : null;
+        }
+
+        /// <summary>The operators the caller may have meant, as a sentence to append to an error.</summary>
+        string Suggestions(string query)
+        {
+            IReadOnlyList<WorkflowOperatorDescriptor> matches;
+            try
+            {
+                matches = editingService.FindOperators(query, MaxSuggestions);
+            }
+            catch (ArgumentException)
+            {
+                return ".";
+            }
+
+            if (matches.Count == 0)
+            {
+                return ".";
+            }
+
+            var names = new List<string>(matches.Count);
+            foreach (var match in matches)
+            {
+                names.Add(match.ToString());
+            }
+
+            return ". Candidates: " + string.Join(", ", names.ToArray()) + ".";
+        }
+
+        #endregion
+
         #region Refusals
 
         /// <summary>
@@ -682,7 +827,7 @@ namespace Bonsai.ClaudeCode
             {
                 if (string.IsNullOrEmpty(Required(edit, field)))
                 {
-                    throw new ToolException("edit " + index + " is a " + edit.Kind + " and needs " + field);
+                    throw new ToolException("edit " + index + " of kind " + edit.Kind + " needs " + field);
                 }
             }
 

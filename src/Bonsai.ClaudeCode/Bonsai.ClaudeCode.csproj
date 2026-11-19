@@ -25,6 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Bonsai.ClaudeCode.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Bonsai.ClaudeCode.Terminal\Bonsai.ClaudeCode.Terminal.csproj" />
     <ProjectReference Include="..\BonsaiMcp.Bridge\BonsaiMcp.Bridge.csproj" />
   </ItemGroup>

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- net472, because the plugin under test and the editor assemblies it binds to are .NET
+         Framework. This project is deliberately absent from bonsai-claude.ci.slnf, which is why
+         the suite is local only; see README.md. -->
+    <TargetFramework>net472</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Bonsai.ClaudeCode.Tests</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsTestProject>true</IsTestProject>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <BonsaiForkArtifacts Condition="'$(BonsaiForkArtifacts)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\bonsai-rx\bonsai\artifacts\bin</BonsaiForkArtifacts>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="xunit" Version="2.5.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
+  </ItemGroup>
+
+  <!-- Copied to the output here, unlike the plugin, which binds to the assemblies the editor has
+       already loaded. The test host loads them itself. -->
+  <ItemGroup>
+    <Reference Include="Bonsai.Core">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\Bonsai.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="Bonsai.Design">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\Bonsai.Design.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Reactive.Core">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\System.Reactive.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Reactive.Interfaces">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\System.Reactive.Interfaces.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Reactive.Linq">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\System.Reactive.Linq.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Reactive.PlatformServices">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\System.Reactive.PlatformServices.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bonsai.ClaudeCode\Bonsai.ClaudeCode.csproj" />
+  </ItemGroup>
+
+</Project>
