@@ -28,7 +28,7 @@ dotnet build
 dotnet test
 ```
 
-The executable lands at `src\BonsaiMcp.Cli\bin\Debug\net8.0-windows\bonsai-mcp.exe`.
+The executable lands at `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe`.
 
 ## Set up with Claude Code
 

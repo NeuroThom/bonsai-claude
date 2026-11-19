@@ -26,7 +26,7 @@ The plugin is built on a new editor plugin extension point, described in [Editor
    dotnet build src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj
    ```
 
-   The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0-windows\bonsai-mcp.exe`.
+   The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe`.
 
 2. Register the tool server with Claude Code. User scope makes it available in every project:
 

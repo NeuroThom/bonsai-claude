@@ -22,7 +22,7 @@ The [Claude Code Plugin](claude-code-plugin.md) hosts the same IDE bridge inside
 dotnet build src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj
 ```
 
-The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0-windows\bonsai-mcp.exe` and runs on the .NET 8 runtime. Run `bonsai-mcp doctor` to check the environment:
+The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe` and runs on the .NET 8 runtime. Run `bonsai-mcp doctor` to check the environment:
 
 ```text
 lock directory   C:\Users\<user>\.claude\ide  exists
