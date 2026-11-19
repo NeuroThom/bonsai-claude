@@ -1,0 +1,90 @@
+# Claude Code Plugin
+
+The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, which opens a Claude Code session in a panel docked to the right of the workflow. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process.
+
+> [!WARNING]
+> The plugin requires an editor built from the `editor-extensions` branch of the [NeuroThom/bonsai](https://github.com/NeuroThom/bonsai/tree/editor-extensions) fork, which adds the [editor plugin](editor-plugins.md) extension point and the services the panel uses. Released versions of Bonsai do not load it.
+
+## Requirements
+
+- Windows 10 version 1809 or later, for the Windows pseudo console the terminal is built on.
+- The Microsoft Edge WebView2 Runtime, which renders the terminal. It is included with current versions of Windows; if it is missing, the panel shows a link to download it.
+- The Bonsai editor built from the `editor-extensions` branch of the fork.
+- The Claude Code command line interface. The plugin looks for `claude.exe` in this order: the path in the `CLAUDE_EXE` environment variable, the folders on the `PATH`, and the executable bundled with the most recently updated Claude Code extension for VS Code.
+- Optionally, the `bonsai` tool server from [bonsai-mcp](bonsai-mcp.md), registered with Claude Code, which gives the session the Bonsai tools. The workflow context does not need it.
+
+## Installation
+
+The plugin is not yet distributed as a package. Build it from source and copy it into the `Extensions` folder of a project.
+
+1. Build the editor from the fork. The first time, build and pack the whole solution so the bootstrapper finds the development packages:
+
+   ```powershell
+   dotnet build Bonsai.sln -c Debug
+   dotnet pack Bonsai.sln -c Debug --no-build
+   ```
+
+   The editor executable is written to `artifacts\bin\Bonsai\debug\Bonsai.exe` in the fork.
+
+2. Build the plugin from the bonsai-claude repository. The project references the fork's `Bonsai.Core` and `Bonsai.Design` assemblies. By default it expects the fork at `..\..\bonsai-rx\bonsai` relative to the bonsai-claude repository; pass `BonsaiForkArtifacts` to point at the `artifacts\bin` folder of a clone elsewhere:
+
+   ```powershell
+   dotnet build src\Bonsai.ClaudeCode\Bonsai.ClaudeCode.csproj -p:BonsaiForkArtifacts=C:\src\bonsai\artifacts\bin
+   ```
+
+   The plugin and its dependencies are written to `src\Bonsai.ClaudeCode\bin\Debug\net472`.
+
+3. Copy the following assemblies from that folder into the `Extensions` folder next to your workflow, creating the folder if needed:
+
+   - `Bonsai.ClaudeCode.dll`
+   - `Bonsai.ClaudeCode.Terminal.dll`
+   - `BonsaiMcp.Bridge.dll`
+   - `System.Text.Json.dll`, `System.Text.Encodings.Web.dll`, `Microsoft.Bcl.AsyncInterfaces.dll`, `System.Threading.Tasks.Extensions.dll` and `System.ValueTuple.dll`
+
+   The editor already ships the WebView2 assemblies, so the `Microsoft.Web.WebView2.*` files and the `runtimes` folder do not need to be copied.
+
+4. Start the editor built from the fork and open the workflow.
+
+> [!NOTE]
+> The editor keeps the plugin assemblies open while it runs. Close the editor before replacing them with a new build.
+
+## Using the plugin
+
+Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens on the right of the editor and starts `claude --ide` in the folder of the open workflow. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
+
+The session connects to the editor automatically. The input line then shows the active workflow, for example `In ticker.bonsai`, and the path of that workflow is attached to every prompt. You can refer to "this workflow" or "the open workflow" without naming the file. When you open another workflow, the context follows it.
+
+The panel follows the editor theme. Selecting `Tools` > `Dark Theme` switches both the panel caption and the terminal colors.
+
+If the `bonsai` tool server is registered, the session can also call the Bonsai tools:
+
+- `mcp__bonsai__getOpenWorkflows`: the running editors and the workflow each one has open.
+- `mcp__bonsai__getWorkflow`: a compact outline, or the XML, of a workflow, with included workflows expanded.
+- `mcp__bonsai__getOperatorCatalogue`: the operators installed in the project.
+- `mcp__bonsai__getOperator`: the properties of one operator, its xmlns declaration and the XML to paste into a workflow.
+- `mcp__bonsai__openFile`: open a workflow in the editor, or bring the editor that has it open to the front.
+
+For example, you can ask the session to explain what the open workflow does, to list the installed operators that read from a camera, or to show the properties of an operator. See [bonsai-mcp](bonsai-mcp.md#tools) for the arguments of each tool.
+
+Selecting the `Claude Code` command while the panel is showing hides it, and selecting it again shows it; the close button in the panel caption also hides it. Hiding the panel keeps the session running. If the session has ended, for example after `/exit`, showing the panel starts a new one. The session ends when the editor closes, and when the editor reloads, for example after `Reload Extensions` or after opening a workflow in a different folder.
+
+### How the session connects
+
+When the editor starts, the plugin starts an IDE bridge inside the editor process. The bridge listens on a free loopback port and writes a lock file named after that port in the `ide` folder of the Claude Code configuration directory (`%USERPROFILE%\.claude\ide`). The lock file announces an IDE named `Bonsai`, with the folder of the open workflow and the enclosing git repository, if any, as workspace folders. The lock file is deleted when the editor closes.
+
+The panel starts Claude Code with `CLAUDE_CODE_SSE_PORT` set to the port of the bridge and `ENABLE_IDE_INTEGRATION` set to `true`, so the session connects to this editor even when Bonsai was started from a VS Code terminal. The panel also removes the session variables a Claude Code session passes on to the processes it starts, such as `CLAUDECODE` and `CLAUDE_CODE_SESSION_ID`, so the embedded session always runs as a session of its own. A Claude Code session started outside the editor, in the workflow folder, can also connect to the bridge with `/ide`.
+
+## Limitations
+
+- The context names the active workflow file only. Node selection in the editor is not shared with the session.
+- The panel is always docked on the right of the editor. It cannot be moved to another side or undocked into its own window.
+- Changes Claude Code makes to the workflow file are not reloaded into the editor automatically. Reopen the workflow to see them.
+- Editors without the tool window service show the session in a separate window owned by the editor instead of a docked panel.
+
+## Roadmap
+
+The following improvements are planned and not available today:
+
+- Sharing the selected nodes with the session.
+- Reloading the workflow in the editor when Claude Code changes it.
+- Distribution as a Bonsai package, once the editor plugin extension point is available in a Bonsai release.

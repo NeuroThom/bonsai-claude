@@ -1,0 +1,210 @@
+# bonsai-mcp
+
+`bonsai-mcp` is a small command line tool for Windows which gives Claude Code access to the Bonsai editor and to Bonsai projects on disk. It works with released versions of Bonsai 2.9.x: nothing is installed into the editor and no code is injected into the editor process.
+
+The same executable runs in two modes, which you register with Claude Code separately:
+
+- **Tool server** (`bonsai-mcp stdio`): an MCP server which Claude Code starts for each session. It provides the Bonsai tools the model can call: the open workflows, a workflow outline, the operator catalogue of a project, the details of one operator, and a way to open a workflow in the editor.
+- **IDE bridge** (`bonsai-mcp serve`): a background process which registers with Claude Code the same way the VS Code and JetBrains integrations do. Claude Code can then detect the Bonsai editor, and the workflow open in the active editor is attached to every prompt.
+
+The two modes are independent. The tools work without the bridge, because the tool server detects running editors on its own. Without the bridge you lose only the automatic connection and the active workflow context.
+
+The [Claude Code Plugin](claude-code-plugin.md) hosts the same IDE bridge inside an editor built from the fork, and its embedded session connects to it automatically. `bonsai-mcp serve` is therefore only needed for Claude Code sessions started outside the editor, for example in a separate terminal, and in particular with released versions of Bonsai, which cannot load the plugin.
+
+> [!NOTE]
+> Claude Code only exposes the `getDiagnostics` tool of an IDE connection to the model. This is why the Bonsai tools are provided by a separate MCP registration rather than by the IDE bridge.
+
+## Installation
+
+`bonsai-mcp` is not yet published as a package. Build it from source with the .NET 10 SDK:
+
+```powershell
+dotnet build src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj
+```
+
+The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0-windows\bonsai-mcp.exe` and runs on the .NET 8 runtime. Run `bonsai-mcp doctor` to check the environment:
+
+```text
+lock directory   C:\Users\<user>\.claude\ide  exists
+ide port         35701  free
+bonsai.exe       C:\Users\<user>\AppData\Local\Bonsai\Bonsai.exe  found
+editors          0 running
+```
+
+## Registering the tool server
+
+Register the tool server once with `claude mcp add`. User scope makes the tools available in every project:
+
+```powershell
+claude mcp add --scope user bonsai -- <path-to>\bonsai-mcp.exe stdio
+```
+
+Running `claude mcp list` should then report the `bonsai` server as connected. Inside a session the tools appear to the model with the `mcp__bonsai__` prefix, for example `mcp__bonsai__getOpenWorkflows`, and `/mcp` lists them.
+
+The tool server writes only protocol messages to its standard output. Pass `--verbose` to log the protocol traffic to standard error.
+
+## Tools
+
+All tools are read-only. Where a tool takes an optional path or project, the default is resolved from the running editors, so questions such as "what does this workflow do" need no arguments when one editor is in front.
+
+### getOpenWorkflows
+
+Lists the running Bonsai editors and the workflow each one has open. Takes no arguments and returns a JSON array, which is empty when no editor is running. Each entry has the following fields:
+
+- `pid`: the process id of the editor.
+- `fileName`, `filePath`, `directory`: the workflow file and its directory. `filePath` is `null` for an untitled workflow or when the path cannot be determined.
+- `isDirty`, `isRunning`: whether the workflow has unsaved changes and whether it is running, read from the editor window title.
+- `isActive`: whether this is the active editor (see [Editor detection](#editor-detection)).
+- `projectRoot`, `bonsaiConfig`, `gitRoot`: the nearest folder containing `.bonsai\Bonsai.config`, the path of that file, and the root of the enclosing git repository.
+
+### getWorkflow
+
+Reads a `.bonsai` workflow file, either as a compact outline or as the raw XML.
+
+| Argument | Type | Description |
+|---|---|---|
+| `path` | string | Path of the workflow file. Defaults to the workflow of the active editor, or the only open workflow when exactly one is open. |
+| `format` | `outline` or `xml` | The outline (default) or the file contents verbatim. XML larger than 200 KB is refused in favour of the outline. |
+| `resolveIncludes` | boolean | Expand `IncludeWorkflow` nodes inline. Default `true`. |
+| `maxDepth` | integer | How many levels of nested groups and includes to expand. Default `3`. |
+| `includeProperties` | boolean | Print operator property values. Default `true`. |
+
+The outline prints one node per line with its index, its xmlns prefix and type, and selected property values, followed by the edges of each workflow level. It is about 30% of the size of the XML. Included workflows are resolved relative to the root workflow's directory, as the editor does, and are expanded with a cycle guard:
+
+```text
+workflow <fixtures>\includes.bonsai  (Bonsai 2.9.0; 1 node, 1 include, 0 groups)
+description Exercises include resolution: a file that includes itself, a missing file and an embedded resource.
+nodes
+  0 IncludeWorkflow Extensions\Cycle.bonsai  -> Extensions\Cycle.bonsai
+      0 rx:Timer {DueTime=PT0S, Period=PT1S}
+      1 IncludeWorkflow Extensions\Cycle.bonsai  -> Extensions\Cycle.bonsai
+          (include cycle, not expanded again)
+      2 IncludeWorkflow Extensions\Missing.bonsai  (not found)
+      3 IncludeWorkflow Bonsai.Harp:Device.bonsai  (embedded, not expanded)
+      edges 0>1 1>2 2>3
+```
+
+Workflows embedded as resources in a package assembly are listed but not expanded.
+
+### getOperatorCatalogue
+
+Lists the operators installed in a Bonsai project, read from the packages in its `.bonsai\Bonsai.config`.
+
+| Argument | Type | Description |
+|---|---|---|
+| `projectDir` | string | A folder with `.bonsai\Bonsai.config` at or above it. Defaults to the project of the active editor, else the current directory. |
+| `workflowPath` | string | A workflow whose project to scan, as an alternative to `projectDir`. |
+| `filter` | string | Case-insensitive substring match on operator name, namespace and summary. |
+| `namespace` | string | Only namespaces containing this text. |
+| `category` | string | Only operators in this category, for example `Source`, `Transform`, `Sink` or `Combinator`. |
+| `refresh` | boolean | Scan again even when a cached catalogue exists. |
+
+Without a filter the result is a compact index of namespaces, because the full list for a typical project runs to tens of thousands of tokens. With `filter`, `namespace` or `category` the matching operators are listed one per line, grouped by namespace with the xmlns declaration of each.
+
+The scanner applies the same rules as the editor toolbox, using metadata-only reflection: no package code is executed. The first scan of a project takes a few seconds. Results are cached in `%LOCALAPPDATA%\bonsai-mcp\catalogue` and reused until the package configuration or one of the referenced assemblies changes.
+
+### getOperator
+
+Returns everything about one installed operator: its kind and categories, the full type name, assembly and package, the summary from the XML documentation, the xmlns declaration, the exact XML element to paste into a workflow file, and each property with its type, enumeration values and default value.
+
+| Argument | Type | Description |
+|---|---|---|
+| `name` | string | Required. The operator name, its `xsi:type` name or its full type name, matched case-insensitively. |
+| `projectDir` | string | The project to search. Same default as `getOperatorCatalogue`. |
+| `workflowPath` | string | A workflow whose project to search, as an alternative to `projectDir`. |
+
+When no operator matches, the error lists up to ten operators whose names contain the requested text.
+
+### openFile
+
+Opens a workflow in the Bonsai editor. If an editor already has the file open, its window is brought to the front; otherwise the project's own Bonsai environment is launched on the file. A second editor is never started for the same file.
+
+| Argument | Type | Description |
+|---|---|---|
+| `filePath` | string | Required. Path of the workflow to open. |
+| `makeFrontmost` | boolean | Bring the editor window to the front. Default `true`. |
+
+The result is a JSON object with `success`, `action` (`launched` or `focused`), `pid` and `bonsaiExe`, or a `message` explaining a failure. The executable is chosen in this order: the `BONSAI_EXE` environment variable; a `.bonsai\Bonsai.exe` in the workflow folder or one of its ancestors; the global installation in `%LOCALAPPDATA%\Bonsai\Bonsai.exe`. A `.bonsai\Bonsai.config` without an executable next to it stops the search and selects the global installation, which then picks up the local environment.
+
+## Running the IDE bridge
+
+The IDE bridge is a long-running process. Start it in the foreground, or detach it as a background process:
+
+```powershell
+bonsai-mcp serve            # foreground, Ctrl+C to stop
+bonsai-mcp serve --detach   # background process
+```
+
+On start, the bridge listens for WebSocket connections on `127.0.0.1:35701` and writes a lock file named `35701.lock` in the `ide` folder of the Claude Code configuration directory (`%USERPROFILE%\.claude\ide`, or `%CLAUDE_CONFIG_DIR%\ide` when that variable is set). The lock file announces an IDE named `Bonsai`, the workspace folders it covers, and an authentication token which every connection must present. The workspace folders are, for each open editor, the git root of its workflow, else the project root, else the workflow directory. The lock file is rewritten when editors open and close, and deleted when the bridge exits.
+
+### Connecting from Claude Code
+
+From a Claude Code session, type `/ide` and select `Bonsai`, or start the session with `claude --ide`. To connect automatically without `/ide`, set these two environment variables in the shell you start `claude` from, for example in PowerShell:
+
+```powershell
+$env:CLAUDE_CODE_SSE_PORT = "35701"
+$env:ENABLE_IDE_INTEGRATION = "true"
+```
+
+Inside a VS Code terminal these variables already point at VS Code, so use `/ide` there instead.
+
+Once connected, the input line shows the active workflow (for example `In multi-speaker.bonsai`) and the model receives the path of that workflow with each prompt. The context is pushed when the session connects, when a different editor becomes active, and when the active editor opens another file. The bridge also sends the current context again every 10 seconds.
+
+Bonsai has no text selection, so the bridge always reports an empty selection on the active workflow file. Claude Code presents this as "the user opened this file".
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `bonsai-mcp list [--json] [--watch] [--windows]` | The running Bonsai editors and the workflow, dirty, running and active state of each. `--watch` polls every second and prints open, close, change and activation events. `--windows` also lists every top-level window of each editor. |
+| `bonsai-mcp outline <file.bonsai> [--xml] [--no-includes] [--no-props] [--depth n]` | The outline of a workflow, as returned by `getWorkflow`. |
+| `bonsai-mcp scan [dir] [--namespace ns] [--filter text] [--category c] [--operator name] [--all] [--refresh] [--errors]` | The operator catalogue of a Bonsai project, as returned by `getOperatorCatalogue` and `getOperator`. `--all` lists every operator instead of the namespace index; `--errors` reports the assemblies that failed to load. The directory defaults to the current directory. |
+| `bonsai-mcp open <file.bonsai> [--no-focus] [--bonsai-exe path]` | Focuses the editor that has the file open, or launches the project's Bonsai environment, as `openFile` does. |
+| `bonsai-mcp stdio [--verbose]` | The MCP tool server which Claude Code starts. |
+| `bonsai-mcp serve [--port n] [--workspace dir] [--verbose] [--detach]` | The IDE bridge. `--workspace` adds a workspace folder to the lock file and can be repeated. |
+| `bonsai-mcp doctor` | Reports the lock directory, the bridge port, the global Bonsai installation and the running editors. |
+
+The bridge port defaults to `35701` and can be changed with `--port` or the `BONSAI_MCP_PORT` environment variable. If you change it, change `CLAUDE_CODE_SSE_PORT` to match.
+
+## Editor detection
+
+The Bonsai editor runs as a child process of the Bonsai bootstrapper. It is launched with a `--@pipe` argument and its working directory is the directory of the workflow. `bonsai-mcp` finds these processes and reads the working directory and command line of each one from the process environment block. It then parses the title of the main window, which has the form `<file>.bonsai[*][ (Running)] - Bonsai`, to obtain the file name and the dirty and running flags. The project root is the nearest ancestor folder containing `.bonsai\Bonsai.config`.
+
+The active editor is the one that owns the foreground window. The active flag is sticky: when you switch to the terminal running Claude Code, the editor you last used stays active.
+
+Detection runs every second in the bridge and in the tool server. Reading another process's environment block is implemented for 64-bit processes only.
+
+## Troubleshooting
+
+**`claude mcp list` does not show `bonsai` as connected.**
+Check that the path in the registration points at the built `bonsai-mcp.exe`, and that the .NET 8 runtime is installed. Running `bonsai-mcp stdio --verbose` by hand should print nothing to standard output until it receives a request.
+
+**`/ide` does not list Bonsai.**
+Check that `bonsai-mcp serve` is running and that `bonsai-mcp doctor` reports the lock directory Claude Code uses. If `CLAUDE_CONFIG_DIR` is set for Claude Code, it must also be set for the bridge. Claude Code offers an IDE only when the session's working directory is inside one of the workspace folders in the lock file, so start `claude` inside the project folder, or add the folder with `--workspace`.
+
+**`bonsai-mcp serve` exits with "cannot listen on 127.0.0.1:35701".**
+Another process, usually a bridge that is already running, holds the port. Stop it, or choose another port with `--port` and update `CLAUDE_CODE_SSE_PORT`. If a previous bridge was killed without cleaning up, its lock file is stale; the next `bonsai-mcp serve` on the same port overwrites it.
+
+**`claude -p` never connects to the editor.**
+Print mode never attempts an IDE connection, with or without `--ide` and the environment variables. The automatic connection and the workflow context are available only in interactive sessions. The `mcp__bonsai__` tools work in both.
+
+**The workflow path is missing or wrong.**
+An untitled workflow has no path. Otherwise the path is taken from the editor's working directory and window title, then from a `.bonsai` file on the editor command line, then from the editor's list of recently used files. Run `bonsai-mcp list` to see what was detected, and `bonsai-mcp list --watch` to follow changes.
+
+### Protocol notes
+
+These notes record behaviour of the Claude Code command line interface (version 2.1.318) that the bridge depends on. They are useful when reading `bonsai-mcp serve --verbose` output or when implementing a similar bridge.
+
+- The client connects with the WebSocket subprotocol `mcp` and aborts the handshake unless the server echoes it back, as RFC 6455 requires. It authenticates with the `X-Claude-Code-Ide-Authorization` header and sends an `ide_connected` notification after connecting.
+- A server notification sent before the client's `notifications/initialized` message breaks the connection. The first context push therefore waits for it.
+- The client registers its `selection_changed` handler after the connection settles, so a single early push can be lost. The bridge sends the active context again every 10 seconds for this reason.
+
+## Roadmap
+
+The following are planned and not available today:
+
+- Publishing `bonsai-mcp` as a .NET tool, so the registration can use a stable command instead of a build path.
+- Starting the bridge automatically from the tool server.
+- Static checks reported through `getDiagnostics`, such as missing include targets and xmlns assemblies absent from `Bonsai.config`.
+- Expanding workflows embedded as resources in package assemblies.
+- Adding the selected nodes to the context, through the IDE bridge hosted by the [Claude Code Plugin](claude-code-plugin.md).

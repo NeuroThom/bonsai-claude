@@ -1,0 +1,10 @@
+- name: Getting Started
+  href: ../index.md
+- name: Claude Code
+- name: bonsai-mcp
+  href: bonsai-mcp.md
+- name: Claude Code Plugin
+  href: claude-code-plugin.md
+- name: Extend Bonsai
+- name: Editor Plugins
+  href: editor-plugins.md
