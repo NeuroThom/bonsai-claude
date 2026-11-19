@@ -150,7 +150,7 @@ Inside a VS Code terminal these variables already point at VS Code, so use `/ide
 
 Once connected, the input line shows the active workflow (for example `In multi-speaker.bonsai`) and the model receives the path of that workflow with each prompt. The context is pushed when the session connects, when a different editor becomes active, and when the active editor opens another file. The bridge also sends the current context again every 10 seconds.
 
-Bonsai has no text selection, so the bridge always reports an empty selection on the active workflow file. Claude Code presents this as "the user opened this file".
+The `serve` bridge cannot see inside the editor, so it always reports an empty selection on the active workflow file. Claude Code presents this as "the user opened this file". The bridge hosted by the [Claude Code Plugin](claude-code-plugin.md#selecting-nodes) also shares the workflow XML of the selected nodes.
 
 ## Commands
 
@@ -207,4 +207,3 @@ The following are planned and not available today:
 - Starting the bridge automatically from the tool server.
 - Static checks reported through `getDiagnostics`, such as missing include targets and xmlns assemblies absent from `Bonsai.config`.
 - Expanding workflows embedded as resources in package assemblies.
-- Adding the selected nodes to the context, through the IDE bridge hosted by the [Claude Code Plugin](claude-code-plugin.md).

@@ -16,7 +16,8 @@ namespace Bonsai.ClaudeCode
     /// Represents the Claude Code IDE bridge hosted inside the workflow editor process. The
     /// bridge serves the IDE protocol on an ephemeral loopback port and advertises it with a
     /// lock file in the Claude Code IDE directory, so any Claude Code session started in the
-    /// workflow folder connects automatically and receives the open workflow as context.
+    /// workflow folder connects automatically and receives the open workflow, and the workflow
+    /// XML of any selected nodes, as context.
     /// </summary>
     sealed class EditorIdeBridge : IDisposable
     {
@@ -31,7 +32,9 @@ namespace Bonsai.ClaudeCode
         readonly System.Threading.Timer refreshTimer;
         readonly object notifyLock = new object();
         volatile EditorWorkflowState state;
+        volatile string selectionText = string.Empty;
         EditorWorkflowState writtenState;
+        Task broadcastQueue = Task.FromResult(0);
         string lastNotifiedPath;
         volatile bool disposed;
 
@@ -47,7 +50,7 @@ namespace Bonsai.ClaudeCode
             state = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
 
             var registry = new ToolRegistry();
-            registry.AddRange(EditorIdeTools.Create(() => state));
+            registry.AddRange(EditorIdeTools.Create(() => state, () => selectionText));
             server = new McpServerCore(registry);
 
             // The command line interface announces itself with this notification right after
@@ -110,22 +113,34 @@ namespace Bonsai.ClaudeCode
             Trace.WriteLine(message, TraceCategory);
         }
 
-        static string SelectionChanged(EditorWorkflowState current)
+        /// <summary>
+        /// Sets the workflow XML of the nodes selected in the editor, and pushes it to the
+        /// connected clients if it changed. An empty text reverts the context to the open file.
+        /// </summary>
+        /// <param name="text">The serialized selection, or an empty string if nothing is selected.</param>
+        public void UpdateSelection(string text)
         {
-            var start = new JsonObject { ["line"] = 0, ["character"] = 0 };
-            var end = new JsonObject { ["line"] = 0, ["character"] = 0 };
-            return JsonRpcDispatcher.Notification("selection_changed", new JsonObject
+            text = text ?? string.Empty;
+            lock (notifyLock)
             {
-                ["text"] = string.Empty,
-                ["filePath"] = current.FilePath,
-                ["fileUrl"] = EditorIdeTools.FileUrl(current.FilePath),
-                ["selection"] = new JsonObject
+                if (text == selectionText)
                 {
-                    ["start"] = start,
-                    ["end"] = end,
-                    ["isEmpty"] = true,
-                },
-            });
+                    return;
+                }
+
+                selectionText = text;
+            }
+
+            var current = state;
+            if (!disposed && current.FilePath != null)
+            {
+                Broadcast(current);
+            }
+        }
+
+        string SelectionChanged(EditorWorkflowState current)
+        {
+            return IdeSelection.Notification(selectionText, current.FilePath);
         }
 
         Task OnClientInitialized(IJsonRpcChannel channel)
@@ -169,8 +184,8 @@ namespace Bonsai.ClaudeCode
         void RefreshContext(object stateInfo)
         {
             // The command line interface subscribes to selection_changed only after the
-            // connection settles, so an early push can be dropped; re-sending the current
-            // context periodically lets a dropped push heal itself.
+            // connection settles, so an early push can be dropped; re-sending the latest
+            // context, selection included, periodically lets a dropped push heal itself.
             var current = state;
             if (!disposed && current.FilePath != null && host.InitializedClientCount > 0)
             {
@@ -180,9 +195,15 @@ namespace Bonsai.ClaudeCode
 
         void Broadcast(EditorWorkflowState current)
         {
-            // Never await on the UI thread; the host serializes writes per client.
+            // Never await on the UI thread. Broadcasts are chained so a quick succession of
+            // selections arrives in order, the latest last.
             var message = SelectionChanged(current);
-            Task.Run(() => host.BroadcastAsync(message, initializedOnly: true));
+            lock (notifyLock)
+            {
+                broadcastQueue = broadcastQueue
+                    .ContinueWith(task => host.BroadcastAsync(message, initializedOnly: true), TaskScheduler.Default)
+                    .Unwrap();
+            }
         }
 
         void WriteLockFile(EditorWorkflowState current)

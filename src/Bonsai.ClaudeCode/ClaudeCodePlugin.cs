@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using Bonsai.ClaudeCode;
 using Bonsai.Design;
@@ -15,8 +16,9 @@ namespace Bonsai.ClaudeCode
     /// <summary>
     /// Adds a Claude Code command to the editor Tools menu which toggles a docked panel
     /// running the Claude Code command line interface, and hosts the Claude Code IDE bridge
-    /// inside the editor process. The session connects to the bridge, so the open workflow
-    /// is attached to every prompt without any external daemon.
+    /// inside the editor process. The session connects to the bridge, so the open workflow,
+    /// and the workflow XML of any selected nodes, is attached to every prompt without any
+    /// external daemon.
     /// </summary>
     public class ClaudeCodePlugin : IEditorPlugin
     {
@@ -26,6 +28,7 @@ namespace Bonsai.ClaudeCode
         IEditorThemeService themeService;
         IEditorToolWindowService toolWindowService;
         EditorIdeBridge ideBridge;
+        IDisposable selectionTracker;
         ToolStripSeparator menuSeparator;
         ToolStripMenuItem claudeMenuItem;
         ClaudeCodeView view;
@@ -57,6 +60,20 @@ namespace Bonsai.ClaudeCode
                 Trace.TraceError("{0}", ex);
             }
 
+            if (ideBridge != null)
+            {
+                try
+                {
+                    selectionTracker = CreateSelectionTracker(provider, ideBridge);
+                }
+                catch (TypeLoadException ex)
+                {
+                    // Editors built before the selection service existed cannot resolve it;
+                    // the bridge then keeps sending the open workflow without a selection.
+                    Trace.TraceWarning("{0}", ex.Message);
+                }
+            }
+
             var toolsMenu = FindToolsMenu(editorForm);
             if (toolsMenu == null)
             {
@@ -68,6 +85,20 @@ namespace Bonsai.ClaudeCode
             menuSeparator = new ToolStripSeparator();
             toolsMenu.DropDownItems.Add(menuSeparator);
             toolsMenu.DropDownItems.Add(claudeMenuItem);
+        }
+
+        // Kept out of line so a missing selection service type surfaces as a TypeLoadException
+        // when this method is compiled, inside the caller's try block.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static IDisposable CreateSelectionTracker(IServiceProvider provider, EditorIdeBridge ideBridge)
+        {
+            var selectionService = provider.GetService(typeof(IWorkflowSelectionService)) as IWorkflowSelectionService;
+            if (selectionService == null)
+            {
+                return null;
+            }
+
+            return new WorkflowSelectionTracker(selectionService, provider, ideBridge.UpdateSelection);
         }
 
         static ToolStripMenuItem FindToolsMenu(Form form)
@@ -179,6 +210,8 @@ namespace Bonsai.ClaudeCode
             view = null;
             claudeMenuItem?.Dispose();
             menuSeparator?.Dispose();
+            selectionTracker?.Dispose();
+            selectionTracker = null;
             ideBridge?.Dispose();
             ideBridge = null;
         }

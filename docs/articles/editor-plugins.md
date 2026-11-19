@@ -60,13 +60,34 @@ The `provider` argument of `Initialize` is the editor's service provider. Reques
 | `System.Windows.Forms.Design.IUIService` | Standard dialogs and error messages owned by the editor window. |
 | `Bonsai.Design.IEditorThemeService` | The active editor color theme, `Light` or `Dark`, with a `ThemeChanged` event raised when you switch themes. |
 | `Bonsai.Design.IEditorToolWindowService` | A panel docked to the right of the workflow, with a caption and a close button, where `ShowToolWindow` hosts a plugin control and `HideToolWindow` removes it. |
+| `Bonsai.Design.IWorkflowSelectionService` | The node selection, read only: the path of the selected view in `SelectedWorkflowPath`, the paths of the selected nodes in `SelectedNodePaths`, their expression builders from `GetSelectedBuilders`, and a `SelectionChanged` event. |
 
 > [!WARNING]
 > The editor replaces its `WorkflowBuilder` when you open another workflow. Request the `WorkflowBuilder` service each time you need it instead of keeping the instance from `Initialize`.
 
-The editor also uses internal services, such as its selection model and its theme renderer. These types are not public, so they are not available to plugins; use `IEditorThemeService` to follow the editor theme.
+The editor also uses internal services, such as its selection model and its theme renderer. These types are not public, so they are not available to plugins; use `IWorkflowSelectionService` to follow the selection and `IEditorThemeService` to follow the editor theme.
 
 The tool window panel hosts one control at a time. Showing another control replaces the current one, and neither hiding nor replacing a control disposes it, so the plugin keeps ownership of its controls and disposes them in its own `Dispose` method. Each `IEditorThemeService.ThemeChanged` subscription should also be removed there. Editors built before these services were added return `null` for them, so check the result of `GetService` and fall back, for example to a window owned by the editor.
+
+A plugin compiled against a newer `Bonsai.Design` than the editor provides fails to load a missing service type as soon as the runtime compiles a method that refers to it. Keep such references in a separate method marked with `[MethodImpl(MethodImplOptions.NoInlining)]`, and catch `TypeLoadException` where you call it.
+
+### Following the selection
+
+`IWorkflowSelectionService` identifies workflows and nodes by path. A path lists the zero-based index of each node in its containing workflow, from the top-level workflow down to the target, separated by periods: `2.0` is the first node inside the nested workflow of the third node of the top-level workflow. The top-level workflow itself has the empty path, and `SelectedWorkflowPath` is `null` when no workflow view is selected.
+
+`SelectionChanged` is raised on the UI thread every time the selection is updated, including when you move between views or the editor refreshes the layout, and in quick succession while you drag a selection rectangle. Plugins that do expensive work in response should wait for the selection to settle, for example with a short timer, and compare the result with the previous one.
+
+`GetSelectedBuilders` returns the builders without the inspection decorators the editor adds to every node. The workflow in the editor is still the decorated graph, and so are the nested workflows of group nodes. To store the selected nodes as workflow XML, take the selected nodes from the `ExpressionBuilderGraph` service, which is the workflow of the selected view, and remove the decorators with `FromInspectableGraph`, which also keeps the edges between selected nodes:
+
+```csharp
+var selection = new HashSet<ExpressionBuilder>(selectionService.GetSelectedBuilders());
+var workflow = (ExpressionBuilderGraph)provider.GetService(typeof(ExpressionBuilderGraph));
+var nodes = workflow.Where(node => selection.Contains(ExpressionBuilder.Unwrap(node.Value)));
+var workflowBuilder = new WorkflowBuilder(nodes.FromInspectableGraph(true));
+WorkflowBuilder.Serializer.Serialize(writer, workflowBuilder);
+```
+
+Serializing the selected builders directly fails for group nodes, because their nested workflows still contain decorated nodes. Remove the `SelectionChanged` subscription in the plugin's `Dispose` method.
 
 ## Example
 
@@ -237,5 +258,5 @@ A plugin assembly is discovered from any assembly reference in the package confi
 
 The following additions are under consideration and are not available today:
 
-- A public service for the workflow selection, so plugins can follow which nodes are selected.
 - A service for adding commands to the editor menus.
+- Changing the selection or navigating to a node from a plugin. The selection service is read only.

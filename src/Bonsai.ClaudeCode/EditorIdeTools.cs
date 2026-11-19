@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using BonsaiMcp.Bridge.Ide;
 using BonsaiMcp.Bridge.Mcp;
 
 namespace Bonsai.ClaudeCode
@@ -22,12 +23,21 @@ namespace Bonsai.ClaudeCode
         /// Creates the IDE protocol tools over the specified source of editor state.
         /// </summary>
         /// <param name="state">A function returning the current snapshot of the open workflow.</param>
+        /// <param name="selection">
+        /// A function returning the workflow XML of the selected nodes, or an empty string if
+        /// nothing is selected.
+        /// </param>
         /// <returns>The sequence of tool definitions.</returns>
-        public static IEnumerable<ToolDefinition> Create(Func<EditorWorkflowState> state)
+        public static IEnumerable<ToolDefinition> Create(Func<EditorWorkflowState> state, Func<string> selection)
         {
             if (state == null)
             {
                 throw new ArgumentNullException(nameof(state));
+            }
+
+            if (selection == null)
+            {
+                throw new ArgumentNullException(nameof(selection));
             }
 
             yield return new ToolDefinition
@@ -47,16 +57,16 @@ namespace Bonsai.ClaudeCode
             yield return new ToolDefinition
             {
                 Name = "getCurrentSelection",
-                Description = "Get the current text selection (the Bonsai editor has none).",
+                Description = "Get the workflow XML of the nodes selected in the Bonsai editor.",
                 InputSchemaJson = EmptySchema,
-                Handler = (args, cancellationToken) => Task.FromResult(NoSelection()),
+                Handler = (args, cancellationToken) => Task.FromResult(IdeSelection.ToolResult(selection(), state().FilePath)),
             };
             yield return new ToolDefinition
             {
                 Name = "getLatestSelection",
-                Description = "Get the latest text selection (the Bonsai editor has none).",
+                Description = "Get the workflow XML of the nodes most recently selected in the Bonsai editor.",
                 InputSchemaJson = EmptySchema,
-                Handler = (args, cancellationToken) => Task.FromResult(NoSelection()),
+                Handler = (args, cancellationToken) => Task.FromResult(IdeSelection.ToolResult(selection(), state().FilePath)),
             };
             yield return new ToolDefinition
             {
@@ -157,15 +167,6 @@ namespace Bonsai.ClaudeCode
                 ["success"] = true,
                 ["folders"] = folders,
                 ["rootPath"] = state.WorkspaceFolders.Count > 0 ? state.WorkspaceFolders[0] : null,
-            }.ToJsonString();
-        }
-
-        static string NoSelection()
-        {
-            return new JsonObject
-            {
-                ["success"] = false,
-                ["message"] = "the Bonsai editor has no text selection",
             }.ToJsonString();
         }
 
