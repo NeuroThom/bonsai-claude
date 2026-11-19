@@ -24,20 +24,30 @@ namespace Bonsai.ClaudeCode
 
         /// <summary>
         /// Serializes the selected builders, together with the edges between them, as a workflow
-        /// document capped at the specified length.
+        /// document capped at the specified length, opened by a comment saying which nodes of
+        /// which file the document holds.
         /// </summary>
         /// <param name="workflow">
         /// The editor workflow containing the selection, where every node is decorated by an
         /// <see cref="InspectBuilder"/>.
         /// </param>
         /// <param name="selectedBuilders">The selected builders, without inspection decorators.</param>
+        /// <param name="nodePaths">
+        /// The editor paths of the selected nodes, in the same order as
+        /// <paramref name="selectedBuilders"/>, or <see langword="null"/> if they are unknown.
+        /// </param>
+        /// <param name="fileName">
+        /// The file name of the open workflow, or <see langword="null"/> if it is untitled.
+        /// </param>
         /// <param name="maxLength">The maximum length of the returned text.</param>
         /// <returns>
         /// The workflow XML of the selected nodes, or an empty string if nothing is selected.
         /// </returns>
         public static string Serialize(
             ExpressionBuilderGraph workflow,
-            IEnumerable<ExpressionBuilder> selectedBuilders,
+            IReadOnlyList<ExpressionBuilder> selectedBuilders,
+            IReadOnlyList<string> nodePaths,
+            string fileName,
             int maxLength)
         {
             if (workflow == null)
@@ -50,13 +60,24 @@ namespace Bonsai.ClaudeCode
                 throw new ArgumentNullException(nameof(selectedBuilders));
             }
 
+            var selection = new Dictionary<ExpressionBuilder, string>();
+            for (int i = 0; i < selectedBuilders.Count; i++)
+            {
+                selection[selectedBuilders[i]] = nodePaths != null && i < nodePaths.Count ? nodePaths[i] : null;
+            }
+
             // Select the graph nodes in workflow order, like the editor does before copying, so
             // the edges between selected nodes survive and the output follows the file layout.
-            var selection = new HashSet<ExpressionBuilder>(selectedBuilders);
+            // The paths in the header follow the same order as the nodes in the document.
             var nodes = workflow
-                .Where(node => selection.Contains(ExpressionBuilder.Unwrap(node.Value)))
+                .Where(node => selection.ContainsKey(ExpressionBuilder.Unwrap(node.Value)))
                 .ToArray();
-            return IdeSelection.FitNodes(nodes.Length, count => SerializeNodes(nodes.Take(count)), maxLength);
+            var paths = nodes
+                .Select(node => selection[ExpressionBuilder.Unwrap(node.Value)])
+                .Where(path => path != null)
+                .ToArray();
+            var header = IdeSelection.Header(nodes.Length, fileName, paths);
+            return IdeSelection.FitNodes(nodes.Length, count => SerializeNodes(nodes.Take(count)), maxLength, header);
         }
 
         static string SerializeNodes(IEnumerable<Node<ExpressionBuilder, ExpressionBuilderArgument>> nodes)

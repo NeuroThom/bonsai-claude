@@ -26,6 +26,7 @@ namespace Bonsai.ClaudeCode
         readonly IWorkflowSelectionService selectionService;
         readonly IServiceProvider provider;
         readonly CommandExecutor commandExecutor;
+        readonly Control editorForm;
         readonly PropertyGrid propertyGrid;
         readonly Timer debounceTimer;
         readonly Action<string> selectionChanged;
@@ -58,9 +59,12 @@ namespace Bonsai.ClaudeCode
                 commandExecutor.StatusChanged += OnEditorChanged;
             }
 
-            // Property edits bypass the command history, so follow the editor property grid too.
-            if (provider.GetService(typeof(ISynchronizeInvoke)) is Control editorForm)
+            // Property edits bypass the command history, so follow the editor property grid too,
+            // and the window title, which names the file the selection header refers to.
+            editorForm = provider.GetService(typeof(ISynchronizeInvoke)) as Control;
+            if (editorForm != null)
             {
+                editorForm.TextChanged += OnEditorChanged;
                 propertyGrid = FindPropertyGrid(editorForm);
                 if (propertyGrid != null)
                 {
@@ -122,9 +126,17 @@ namespace Bonsai.ClaudeCode
                 return string.Empty;
             }
 
+            var fileName = editorForm != null
+                ? EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory).FileName
+                : null;
             try
             {
-                return WorkflowSelectionSerializer.Serialize(workflow, selectedBuilders, IdeSelection.DefaultMaxLength);
+                return WorkflowSelectionSerializer.Serialize(
+                    workflow,
+                    selectedBuilders,
+                    selectionService.SelectedNodePaths,
+                    fileName,
+                    IdeSelection.DefaultMaxLength);
             }
             catch (InvalidOperationException ex)
             {
@@ -144,6 +156,11 @@ namespace Bonsai.ClaudeCode
             if (commandExecutor != null)
             {
                 commandExecutor.StatusChanged -= OnEditorChanged;
+            }
+
+            if (editorForm != null)
+            {
+                editorForm.TextChanged -= OnEditorChanged;
             }
 
             if (propertyGrid != null)

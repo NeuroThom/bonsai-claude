@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using BonsaiMcp.Bridge.JsonRpc;
 
@@ -75,6 +76,53 @@ public static class IdeSelection
         }.ToJsonString();
     }
 
+    /// <summary>The most node paths <see cref="Header"/> lists before summarizing the rest.</summary>
+    public const int MaxHeaderPaths = 20;
+
+    /// <summary>
+    /// The one-line XML comment that opens a serialized selection. The command line interface
+    /// presents any selection as a line range of the file, so the comment says what the text
+    /// really is: the selected nodes, where they are, and that it is not a part of the file.
+    /// </summary>
+    /// <param name="count">The number of selected nodes.</param>
+    /// <param name="fileName">
+    /// The file name of the open workflow, or <see langword="null"/> if it is untitled.
+    /// </param>
+    /// <param name="nodePaths">
+    /// The editor paths of the selected nodes, in the order they appear in the XML; at most
+    /// <see cref="MaxHeaderPaths"/> are listed.
+    /// </param>
+    public static string Header(int count, string? fileName, IReadOnlyList<string>? nodePaths)
+    {
+        var text = new StringBuilder("<!-- ");
+        text.Append(count == 1 ? "This is the 1 node" : string.Format(CultureInfo.InvariantCulture, "These are the {0} nodes", count));
+        text.Append(" currently selected in the Bonsai editor, in ");
+        text.Append(string.IsNullOrEmpty(fileName) ? "the untitled workflow" : fileName);
+        if (nodePaths != null && nodePaths.Count > 0)
+        {
+            text.Append(nodePaths.Count == 1 ? ", at node path " : ", at node paths ");
+            text.Append(string.Join(", ", nodePaths.Take(MaxHeaderPaths)));
+            if (nodePaths.Count > MaxHeaderPaths)
+            {
+                text.AppendFormat(CultureInfo.InvariantCulture, " and {0} more", nodePaths.Count - MaxHeaderPaths);
+            }
+
+            text.Append(" (zero-based node indices, nested workflows separated by periods)");
+        }
+
+        text.Append("; this is their workflow XML, not a line range of the file. -->");
+
+        // A comment cannot contain a double hyphen, which a file name might.
+        var comment = text.ToString();
+        var body = comment.Substring(4, comment.Length - 7);
+        while (body.Contains("--"))
+        {
+            body = body.Replace("--", "- -");
+        }
+
+        return "<!--" + body + "-->";
+    }
+
     /// <summary>
     /// Serializes as many of the selected nodes as fit in <paramref name="maxLength"/> characters.
     /// When all of them do not fit, the text is cut at a node boundary (the longest prefix that
@@ -84,8 +132,12 @@ public static class IdeSelection
     /// <param name="serialize">
     /// Serializes the first <c>n</c> selected nodes as XML; the length must grow with <c>n</c>.
     /// </param>
-    /// <param name="maxLength">The maximum length of the returned text.</param>
-    public static string FitNodes(int count, Func<int, string> serialize, int maxLength = DefaultMaxLength)
+    /// <param name="maxLength">The maximum length of the returned text, header included.</param>
+    /// <param name="header">
+    /// A line placed before the nodes, usually from <see cref="Header"/>, or
+    /// <see langword="null"/> for none.
+    /// </param>
+    public static string FitNodes(int count, Func<int, string> serialize, int maxLength = DefaultMaxLength, string? header = null)
     {
         if (serialize == null)
         {
@@ -97,7 +149,8 @@ public static class IdeSelection
             return string.Empty;
         }
 
-        var full = serialize(count);
+        var prefix = string.IsNullOrEmpty(header) ? string.Empty : header + Environment.NewLine;
+        var full = prefix + serialize(count);
         if (full.Length <= maxLength)
         {
             return full;
@@ -110,7 +163,7 @@ public static class IdeSelection
         while (low <= high)
         {
             var mid = low + (high - low) / 2;
-            var candidate = serialize(mid) + TruncationComment(mid, count);
+            var candidate = prefix + serialize(mid) + TruncationComment(mid, count);
             if (candidate.Length <= maxLength)
             {
                 best = mid;
@@ -120,7 +173,13 @@ public static class IdeSelection
             else high = mid - 1;
         }
 
-        return best > 0 ? bestText : TruncationComment(0, count).TrimStart();
+        if (best > 0)
+        {
+            return bestText;
+        }
+
+        var empty = TruncationComment(0, count).TrimStart();
+        return prefix.Length + empty.Length <= maxLength ? prefix + empty : empty;
     }
 
     static string TruncationComment(int shown, int count)

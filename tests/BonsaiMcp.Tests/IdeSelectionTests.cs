@@ -105,4 +105,70 @@ public class IdeSelectionTests
         Assert.StartsWith("<!--", text);
         Assert.Contains("showing 0 of 2 selected nodes", text);
     }
+
+    [Fact]
+    public void Header_NamesCountFileAndPaths()
+    {
+        var header = IdeSelection.Header(3, "ticker.bonsai", new[] { "0", "2", "4.1" });
+
+        Assert.Equal(
+            "<!-- These are the 3 nodes currently selected in the Bonsai editor, in ticker.bonsai, " +
+            "at node paths 0, 2, 4.1 (zero-based node indices, nested workflows separated by periods); " +
+            "this is their workflow XML, not a line range of the file. -->",
+            header);
+    }
+
+    [Fact]
+    public void Header_SingleNodeOfUntitledWorkflow_UsesSingular()
+    {
+        var header = IdeSelection.Header(1, null, new[] { "5" });
+
+        Assert.StartsWith("<!-- This is the 1 node currently selected in the Bonsai editor, in the untitled workflow, at node path 5 ", header);
+    }
+
+    [Fact]
+    public void Header_ManyPaths_ListsFirstAndCountsTheRest()
+    {
+        var paths = Enumerable.Range(0, IdeSelection.MaxHeaderPaths + 5).Select(i => i.ToString()).ToArray();
+
+        var header = IdeSelection.Header(paths.Length, "ticker.bonsai", paths);
+
+        Assert.Contains($", {IdeSelection.MaxHeaderPaths - 1} and 5 more (", header);
+        Assert.DoesNotContain($", {IdeSelection.MaxHeaderPaths},", header);
+    }
+
+    [Fact]
+    public void Header_FileNameWithDoubleHyphen_IsWellFormedComment()
+    {
+        var header = IdeSelection.Header(2, "a--b---c.bonsai", new[] { "0", "1" });
+
+        Assert.StartsWith("<!--", header);
+        Assert.EndsWith("-->", header);
+        Assert.DoesNotContain("--", header.Substring(4, header.Length - 7));
+        Assert.Single(header.Split('\n'));
+    }
+
+    [Fact]
+    public void FitNodes_WithHeader_PrependsHeaderLine()
+    {
+        const string header = "<!-- header -->";
+
+        var text = IdeSelection.FitNodes(3, Nodes, header: header);
+
+        Assert.Equal(header + Environment.NewLine + Nodes(3), text);
+    }
+
+    [Fact]
+    public void FitNodes_WithHeader_HeaderCountsAgainstLimit()
+    {
+        var header = IdeSelection.Header(1000, "ticker.bonsai", Enumerable.Range(0, 1000).Select(i => i.ToString()).ToArray());
+
+        var text = IdeSelection.FitNodes(1000, Nodes, maxLength: 4096, header: header);
+
+        Assert.True(text.Length <= 4096);
+        Assert.StartsWith(header + Environment.NewLine + "<WorkflowBuilder>", text);
+        var shown = int.Parse(System.Text.RegularExpressions.Regex.Match(text, @"showing (\d+) of 1000 selected nodes").Groups[1].Value);
+        Assert.True(shown > 0);
+        Assert.True((header + Environment.NewLine + IdeSelection.FitNodes(1000, Nodes, maxLength: 4096)).Length > 4096);
+    }
 }
