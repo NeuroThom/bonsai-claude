@@ -326,6 +326,14 @@ sealed class LiveWorkflowTools
             lines.Append("created ").AppendLine(string.Join(", ", created));
         }
 
+        // The node was made and the edge was not, so this says plainly what is missing. Without the
+        // line the caller would go on believing the graph is wired the way it asked for.
+        var unconnected = Strings(result, LiveWorkflowContract.EditWorkflowResult.Unconnected);
+        if (unconnected.Count > 0)
+        {
+            lines.Append("unconnected ").AppendLine(string.Join("; ", unconnected));
+        }
+
         return lines.ToString();
     }
 

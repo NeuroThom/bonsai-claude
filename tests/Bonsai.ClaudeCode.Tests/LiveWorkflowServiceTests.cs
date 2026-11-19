@@ -285,6 +285,73 @@ namespace Bonsai.ClaudeCode.Tests
             Assert.Empty(Strings(result, LiveWorkflowContract.EditWorkflowResult.Created));
         }
 
+        [Fact]
+        public void AConnectionTheEditorWouldNotMakeIsReported()
+        {
+            GivenTwoNodes();
+
+            // A source takes no input, so the editor creates the node and silently leaves the edge
+            // out. The node was still wanted, so this is reported rather than refused.
+            var result = Edit("{\"edits\":[{\"kind\":\"createNode\",\"operator\":\"rx:Timer\",\"after\":\"1\"}]}");
+
+            Assert.Equal(1, result.GetProperty(LiveWorkflowContract.EditWorkflowResult.Applied).GetInt32());
+            Assert.Equal(new[] { "2" }, Strings(result, LiveWorkflowContract.EditWorkflowResult.Created));
+            Assert.Equal(
+                new[] { "edit 0 after 1: the new node takes no input, so no connection was made" },
+                Strings(result, LiveWorkflowContract.EditWorkflowResult.Unconnected));
+            Assert.True(editing.Transaction.Committed);
+        }
+
+        [Fact]
+        public void AConnectionThatWasMadeIsNotReported()
+        {
+            GivenTwoNodes();
+            var result = Edit("{\"edits\":[{\"kind\":\"createNode\",\"operator\":\"Delay\",\"after\":\"1\"}]}");
+
+            Assert.Empty(Strings(result, LiveWorkflowContract.EditWorkflowResult.Unconnected));
+        }
+
+        [Fact]
+        public void ACreateWithNoAfterAsksForNoConnectionAndReportsNone()
+        {
+            GivenTwoNodes();
+            var result = Edit("{\"edits\":[{\"kind\":\"createNode\",\"operator\":\"rx:Timer\"}]}");
+
+            Assert.Empty(Strings(result, LiveWorkflowContract.EditWorkflowResult.Unconnected));
+        }
+
+        [Fact]
+        public void EveryConnectionTheBatchDidNotGetIsReportedAndTheAliasIsNamedAsItWasWritten()
+        {
+            GivenTwoNodes();
+            editing.ConnectOnCreate = false;
+
+            var result = Edit("{\"edits\":["
+                + "{\"kind\":\"createNode\",\"operator\":\"Delay\",\"id\":\"lag\",\"after\":\"0\"},"
+                + "{\"kind\":\"createInclude\",\"path\":\"sub.bonsai\",\"after\":\"$lag\"},"
+                + "{\"kind\":\"createSubject\",\"name\":\"Ticks\",\"mode\":\"multicast\",\"after\":\"1\"}]}");
+
+            Assert.Equal(
+                new[]
+                {
+                    "edit 0 after 0: the editor did not accept the connection, so no connection was made",
+                    "edit 1 after $lag: the editor did not accept the connection, so no connection was made",
+                    "edit 2 after 1: the editor did not accept the connection, so no connection was made",
+                },
+                Strings(result, LiveWorkflowContract.EditWorkflowResult.Unconnected));
+        }
+
+        [Fact]
+        public void ADryRunReportsTheConnectionItWouldNotHaveMadeEither()
+        {
+            GivenTwoNodes();
+            var result = Edit(
+                "{\"dryRun\":true,\"edits\":[{\"kind\":\"createNode\",\"operator\":\"rx:Timer\",\"after\":\"1\"}]}");
+
+            Assert.Single(Strings(result, LiveWorkflowContract.EditWorkflowResult.Unconnected));
+            Assert.Equal(new[] { "first", "second" }, editing.NodeNames);
+        }
+
         #endregion
 
         #region Aliases

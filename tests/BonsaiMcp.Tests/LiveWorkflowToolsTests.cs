@@ -166,9 +166,9 @@ public class LiveWorkflowToolsTests : IDisposable
         }.ToJsonString();
     }
 
-    static string EditResult(string xml, int applied, bool dryRun = false)
+    static string EditResult(string xml, int applied, bool dryRun = false, string[]? unconnected = null)
     {
-        return new JsonObject
+        var result = new JsonObject
         {
             [LiveWorkflowContract.EditWorkflowResult.Applied] = applied,
             [LiveWorkflowContract.EditWorkflowResult.Aliases] = new JsonObject { ["marker"] = "1" },
@@ -176,7 +176,14 @@ public class LiveWorkflowToolsTests : IDisposable
             [LiveWorkflowContract.EditWorkflowResult.DryRun] = dryRun,
             [LiveWorkflowContract.EditWorkflowResult.WorkflowPath] = string.Empty,
             [LiveWorkflowContract.EditWorkflowResult.Xml] = xml,
-        }.ToJsonString();
+        };
+        if (unconnected != null)
+        {
+            result[LiveWorkflowContract.EditWorkflowResult.Unconnected] =
+                new JsonArray(unconnected.Select(entry => (JsonNode)entry).ToArray());
+        }
+
+        return result.ToJsonString();
     }
 
     static JsonObject CreateNode(string op, string id)
@@ -319,6 +326,38 @@ public class LiveWorkflowToolsTests : IDisposable
         Assert.Contains("aliases $marker is 1", text);
         Assert.Contains("created 1", text);
         Assert.Contains("OnlyInTheEditor", text);
+        Assert.DoesNotContain("unconnected", text);
+    }
+
+    [Fact]
+    public async Task AConnectionTheEditorWouldNotMakeIsPassedOnToTheCaller()
+    {
+        // The editor creates the node and refuses the edge, so the result has to say so: a caller
+        // told only that the node was created would reason about a graph that is not there.
+        var path = @"C:\lab\live.bonsai";
+        using var editor = new FakeLiveEditor(directory, path, null, _ => EditResult(
+            LiveWorkflow,
+            applied: 2,
+            unconnected:
+            [
+                "edit 0 after 1: the new node takes no input, so no connection was made",
+                "edit 1 after $marker: the editor did not accept the connection, so no connection was made",
+            ]));
+
+        var text = await CallAsync(Tools(Editor(Environment.ProcessId, path)), LiveProtocol.EditWorkflowTool, new
+        {
+            path,
+            edits = new object[]
+            {
+                new { kind = "createNode", @operator = "Timer", after = "1", id = "marker" },
+                new { kind = "createNode", @operator = "Take", after = "$marker" },
+            },
+        });
+
+        Assert.Contains(
+            "unconnected edit 0 after 1: the new node takes no input, so no connection was made; "
+            + "edit 1 after $marker: the editor did not accept the connection, so no connection was made",
+            text);
     }
 
     [Fact]

@@ -308,12 +308,13 @@ namespace Bonsai.ClaudeCode
             GuardIncluded(workflowPath, workflow: true);
             var aliases = new Dictionary<string, ExpressionBuilder>(StringComparer.Ordinal);
             var created = new List<ExpressionBuilder>();
+            var unconnected = new JsonArray();
             using (var transaction = editingService.BeginEdit(description))
             {
                 var applied = 0;
                 foreach (var edit in edits)
                 {
-                    Apply(edit, workflowPath, aliases, created);
+                    Apply(edit, workflowPath, aliases, created, unconnected);
                     applied++;
                 }
 
@@ -324,6 +325,7 @@ namespace Bonsai.ClaudeCode
                     [LiveWorkflowContract.EditWorkflowResult.Applied] = applied,
                     [LiveWorkflowContract.EditWorkflowResult.Aliases] = CurrentAliases(aliases),
                     [LiveWorkflowContract.EditWorkflowResult.Created] = CurrentPaths(created),
+                    [LiveWorkflowContract.EditWorkflowResult.Unconnected] = unconnected,
                     [LiveWorkflowContract.EditWorkflowResult.DryRun] = dryRun,
                     [LiveWorkflowContract.EditWorkflowResult.WorkflowPath] = workflowPath,
                     [LiveWorkflowContract.EditWorkflowResult.Xml] = editingService.GetWorkflowXml(workflowPath),
@@ -359,39 +361,15 @@ namespace Bonsai.ClaudeCode
             WorkflowEdit edit,
             string workflowPath,
             Dictionary<string, ExpressionBuilder> aliases,
-            List<ExpressionBuilder> created)
+            List<ExpressionBuilder> created,
+            JsonArray unconnected)
         {
             switch (edit.Kind)
             {
                 case LiveWorkflowContract.EditKinds.CreateNode:
-                    Record(
-                        edit,
-                        editingService.CreateNode(
-                            workflowPath,
-                            ResolveOperatorName(edit),
-                            Target(edit.After, aliases),
-                            edit.Branch),
-                        aliases,
-                        created);
-                    break;
                 case LiveWorkflowContract.EditKinds.CreateInclude:
-                    Record(
-                        edit,
-                        editingService.CreateInclude(workflowPath, edit.Path, Target(edit.After, aliases), edit.Branch),
-                        aliases,
-                        created);
-                    break;
                 case LiveWorkflowContract.EditKinds.CreateSubject:
-                    Record(
-                        edit,
-                        editingService.CreateSubject(
-                            workflowPath,
-                            edit.Name,
-                            IsMulticast(edit),
-                            Target(edit.After, aliases),
-                            edit.Branch),
-                        aliases,
-                        created);
+                    ApplyCreate(edit, workflowPath, aliases, created, unconnected);
                     break;
                 case LiveWorkflowContract.EditKinds.Connect:
                     editingService.Connect(Node(edit.From, aliases), Node(edit.To, aliases));
@@ -420,6 +398,56 @@ namespace Bonsai.ClaudeCode
                 default:
                     throw Unknown(edit);
             }
+        }
+
+        /// <summary>
+        /// Creates a node and, when the edit asked for it to be connected, checks that it was. The
+        /// editor refuses a connection it cannot make and creates the node anyway, which is the
+        /// right thing to do and silent, so the connection that did not happen is reported back
+        /// rather than left for the caller to assume.
+        /// </summary>
+        void ApplyCreate(
+            WorkflowEdit edit,
+            string workflowPath,
+            Dictionary<string, ExpressionBuilder> aliases,
+            List<ExpressionBuilder> created,
+            JsonArray unconnected)
+        {
+            var after = Target(edit.After, aliases);
+            var afterBuilder = string.IsNullOrEmpty(after)
+                ? null
+                : NodePaths.Resolve(GetWorkflowBuilder(), after);
+            string nodePath;
+            switch (edit.Kind)
+            {
+                case LiveWorkflowContract.EditKinds.CreateInclude:
+                    nodePath = editingService.CreateInclude(workflowPath, edit.Path, after, edit.Branch);
+                    break;
+                case LiveWorkflowContract.EditKinds.CreateSubject:
+                    nodePath = editingService.CreateSubject(
+                        workflowPath, edit.Name, IsMulticast(edit), after, edit.Branch);
+                    break;
+                default:
+                    nodePath = editingService.CreateNode(
+                        workflowPath, ResolveOperatorName(edit), after, edit.Branch);
+                    break;
+            }
+
+            var builder = Record(edit, nodePath, aliases, created);
+            if (afterBuilder != null &&
+                !NodePaths.IsConnected(GetWorkflowBuilder(), workflowPath, afterBuilder, builder))
+            {
+                unconnected.Add((JsonNode)("edit " + edit.Index + " after " + edit.After + ": "
+                    + Unconnected(builder) + ", so no connection was made"));
+            }
+        }
+
+        /// <summary>Why the editor would not connect a node, in the words the caller can act on.</summary>
+        static string Unconnected(ExpressionBuilder builder)
+        {
+            return builder.ArgumentRange.UpperBound == 0
+                ? "the new node takes no input"
+                : "the editor did not accept the connection";
         }
 
         void ApplyGroup(
@@ -981,6 +1009,68 @@ namespace Bonsai.ClaudeCode
                 }
 
                 return result;
+            }
+
+            /// <summary>
+            /// True when a connection runs from <paramref name="source"/> to
+            /// <paramref name="target"/> in the workflow at <paramref name="workflowPath"/>. An
+            /// address which cannot be walked reads as connected, because a connection reported as
+            /// missing when it is only unknown would be worse than saying nothing.
+            /// </summary>
+            public static bool IsConnected(
+                WorkflowBuilder workflowBuilder,
+                string workflowPath,
+                ExpressionBuilder source,
+                ExpressionBuilder target)
+            {
+                var workflow = ResolveWorkflow(workflowBuilder, workflowPath);
+                if (workflow == null)
+                {
+                    return true;
+                }
+
+                foreach (var node in workflow)
+                {
+                    if (Core(node.Value) != source)
+                    {
+                        continue;
+                    }
+
+                    foreach (var edge in node.Successors)
+                    {
+                        if (Core(edge.Target.Value) == target)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                return true;
+            }
+
+            /// <summary>The graph at the specified address, the root workflow for an empty one.</summary>
+            static ExpressionBuilderGraph ResolveWorkflow(WorkflowBuilder workflowBuilder, string workflowPath)
+            {
+                var indices = Parse(workflowPath);
+                if (indices == null)
+                {
+                    return null;
+                }
+
+                var workflow = workflowBuilder.Workflow;
+                for (int i = 0; i < indices.Length; i++)
+                {
+                    if (workflow == null || indices[i] >= workflow.Count)
+                    {
+                        return null;
+                    }
+
+                    workflow = Nested(Core(workflow[indices[i]].Value));
+                }
+
+                return workflow;
             }
 
             /// <summary>The address of <paramref name="target"/> in the open workflow, or null.</summary>

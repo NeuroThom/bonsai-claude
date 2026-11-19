@@ -55,6 +55,9 @@ namespace Bonsai.ClaudeCode.Tests
         /// </summary>
         public bool ReorderOnConnect { get; set; }
 
+        /// <summary>False to have the editor create a node and refuse to connect it.</summary>
+        public bool ConnectOnCreate { get; set; } = true;
+
         /// <summary>The error an edit raises, if any.</summary>
         public Exception NextError { get; set; }
 
@@ -163,7 +166,10 @@ namespace Bonsai.ClaudeCode.Tests
                 throw new WorkflowEditException("The operator name '" + operatorName + "' is ambiguous.");
             }
 
-            return Append(new TestBuilder(matches[0].Name));
+            // Timer stands in for a source here, which the editor creates but will not connect,
+            // because a source takes no input.
+            var takesInput = matches[0].Name != "Timer";
+            return Append(new TestBuilder(matches[0].Name, takesInput ? 1 : 0), targetNodePath, takesInput);
         }
 
         public string CreateInclude(string workflowPath, string includePath, string targetNodePath, bool branch)
@@ -171,7 +177,7 @@ namespace Bonsai.ClaudeCode.Tests
             Calls.Add("createInclude " + Quote(includePath) + " after " + Quote(targetNodePath));
             RequireRootGraph(workflowPath);
             Fail();
-            return Append(new TestBuilder(includePath));
+            return Append(new TestBuilder(includePath), targetNodePath, takesInput: true);
         }
 
         public string CreateSubject(string workflowPath, string subjectName, bool multicast, string targetNodePath, bool branch)
@@ -180,7 +186,7 @@ namespace Bonsai.ClaudeCode.Tests
                 + " after " + Quote(targetNodePath));
             RequireRootGraph(workflowPath);
             Fail();
-            return Append(new TestBuilder(subjectName));
+            return Append(new TestBuilder(subjectName), targetNodePath, multicast);
         }
 
         public void Connect(string sourceNodePath, string targetNodePath)
@@ -285,6 +291,22 @@ namespace Bonsai.ClaudeCode.Tests
             return (Workflow.Count - 1).ToString();
         }
 
+        /// <summary>
+        /// Adds a node and connects it to the target the way the editor does, which is to say not
+        /// at all when the new node takes no input, or when <see cref="ConnectOnCreate"/> says the
+        /// editor refused the connection for a reason of its own.
+        /// </summary>
+        string Append(ExpressionBuilder builder, string targetNodePath, bool takesInput)
+        {
+            var node = Workflow.Add(builder);
+            if (!string.IsNullOrEmpty(targetNodePath) && takesInput && ConnectOnCreate)
+            {
+                Workflow.AddEdge(Resolve(targetNodePath), node, new ExpressionBuilderArgument());
+            }
+
+            return (Workflow.Count - 1).ToString();
+        }
+
         Node<ExpressionBuilder, ExpressionBuilderArgument> Resolve(string nodePath)
         {
             int index;
@@ -381,10 +403,12 @@ namespace Bonsai.ClaudeCode.Tests
     sealed class TestBuilder : ExpressionBuilder
     {
         readonly string name;
+        readonly int maxArguments;
 
-        public TestBuilder(string builderName)
+        public TestBuilder(string builderName, int arguments = 1)
         {
             name = builderName;
+            maxArguments = arguments;
             Properties = new Dictionary<string, string>();
         }
 
@@ -392,7 +416,7 @@ namespace Bonsai.ClaudeCode.Tests
 
         public override Range<int> ArgumentRange
         {
-            get { return Range.Create(0, 1); }
+            get { return Range.Create(0, maxArguments); }
         }
 
         public override System.Linq.Expressions.Expression Build(

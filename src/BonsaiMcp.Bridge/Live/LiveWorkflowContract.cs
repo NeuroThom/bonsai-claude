@@ -134,6 +134,15 @@ public static class LiveWorkflowContract
         /// <summary>The addresses of the nodes the batch created, an array of strings.</summary>
         public const string Created = "created";
 
+        /// <summary>
+        /// The connections the batch asked for and did not get, an array of strings, one short
+        /// sentence each naming the edit, its <see cref="EditProperties.After"/> and the reason.
+        /// The editor creates the node either way, so without this the caller would believe an
+        /// edge exists that does not. An editor that does not report this leaves the array out,
+        /// which is why the field was added without a new <see cref="LiveProtocol.ProtocolVersion"/>.
+        /// </summary>
+        public const string Unconnected = "unconnected";
+
         /// <summary>True when the batch was validated and nothing was changed.</summary>
         public const string DryRun = "dryRun";
 
