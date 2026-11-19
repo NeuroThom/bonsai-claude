@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using BonsaiMcp.Bridge.Live;
+using BonsaiMcp.Deployment;
 using BonsaiMcp.Editors;
 
 namespace BonsaiMcp.Cli.Hosting;
@@ -32,8 +33,58 @@ static class DoctorCommand
             Console.WriteLine($"  pid {editor.Pid}  {editor.FilePath ?? editor.FileName ?? "(untitled)"}{(editor.IsDirty ? "  dirty" : "")}{(editor.IsRunning ? "  running" : "")}{(editor.IsActive ? "  active" : "")}");
         }
 
+        ReportDeployments(editors, Console.Out, PluginDeployment.FindBuildOutput(AppContext.BaseDirectory));
         await ReportBridgesAsync();
         return 0;
+    }
+
+    /// <summary>
+    /// The deployed plugin in each project an editor has open, compared with the current build. One line
+    /// per project, whether the plugin matches, is stale, or was never deployed, because a missing
+    /// deployment is why the editor shows no Claude Code panel. One file per project is read, so the
+    /// check costs nothing next to the editor snapshot it reuses.
+    /// </summary>
+    internal static void ReportDeployments(IReadOnlyList<EditorInfo> editors, TextWriter output, string? source)
+    {
+        var built = source != null && File.Exists(Path.Combine(source, PluginDeployment.PluginAssemblyName));
+        output.WriteLine($"plugin build     {source ?? "(not a bonsai-claude checkout)"}  "
+            + $"{(built ? "built" : "not built")}");
+        if (source == null || !built)
+        {
+            return;
+        }
+
+        var roots = editors
+            .Select(editor => editor.ProjectRoot)
+            .Where(root => root != null)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var deployments = roots.Select(root => PluginDeployment.Check(root!, source)).ToList();
+        var matching = deployments.Count(deployed => deployed?.State == DeployedState.Identical);
+        output.WriteLine($"deployed plugins {matching} of {roots.Count} open project "
+            + $"{(roots.Count == 1 ? "directory" : "directories")} match this build");
+        foreach (var deployed in deployments)
+        {
+            if (deployed == null)
+            {
+                continue;
+            }
+
+            var state = deployed.State switch
+            {
+                DeployedState.Identical => "matches the current build",
+                DeployedState.Missing => "NO plugin deployed, deploy with bonsai-mcp deploy-plugin",
+                _ => $"STALE, deployed {Stamp(deployed.WriteTimeUtc)} against build {Stamp(deployed.SourceWriteTimeUtc)}"
+                    + ", redeploy with bonsai-mcp deploy-plugin",
+            };
+            output.WriteLine($"  {deployed.ProjectRoot}  {state}");
+        }
+    }
+
+    static string Stamp(DateTime? utc)
+    {
+        return utc is DateTime value ? value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "unknown";
     }
 
     /// <summary>

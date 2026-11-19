@@ -17,10 +17,13 @@ static class Program
           scan <dir>       print the operator catalogue for a Bonsai project directory
           open <file>      open or focus a workflow in the Bonsai editor
           doctor           report the environment: lock directory, port, Bonsai.exe, editors
+          deploy-plugin <dir>
+                           copy the editor plugin assemblies into a project's Extensions folder
 
         options
           --port <n>        IDE bridge port (default 35701, env BONSAI_MCP_PORT)
           --workspace <dir> extra workspace folder for the IDE lock (serve, repeatable)
+          --source <dir>    plugin build output to deploy (deploy-plugin, default from the checkout)
           --verbose         log protocol traffic to stderr (serve, stdio)
           --help            show this message
         """;
@@ -46,6 +49,7 @@ static class Program
                 "stdio" => await StdioCommand.RunAsync(rest),
                 "serve" => await ServeCommand.RunAsync(rest),
                 "open" => OpenCommand.Run(rest),
+                "deploy-plugin" => DeployPluginCommand.Run(rest),
                 _ => Unknown(command),
             };
         }
