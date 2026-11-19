@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Claude Code integration plugin for the Bonsai editor: an embedded terminal connected to the editor IDE bridge.</Description>
+    <Description>Claude Code integration plugin for the Bonsai editor: a docked terminal panel connected to the editor IDE bridge.</Description>
     <TargetFramework>net472</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>Bonsai.ClaudeCode</RootNamespace>
@@ -22,6 +22,11 @@
       <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\Bonsai.Design.dll</HintPath>
       <Private>false</Private>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bonsai.ClaudeCode.Terminal\Bonsai.ClaudeCode.Terminal.csproj" />
+    <ProjectReference Include="..\BonsaiMcp.Bridge\BonsaiMcp.Bridge.csproj" />
   </ItemGroup>
 
 </Project>

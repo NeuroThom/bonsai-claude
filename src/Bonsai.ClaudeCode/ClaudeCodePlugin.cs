@@ -1,6 +1,9 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
 using System.Linq;
+using System.Net;
 using System.Windows.Forms;
 using Bonsai.ClaudeCode;
 using Bonsai.Design;
@@ -10,16 +13,23 @@ using Bonsai.Design;
 namespace Bonsai.ClaudeCode
 {
     /// <summary>
-    /// Adds a Claude Code command to the editor Tools menu which opens an embedded
-    /// terminal running the Claude Code command line interface. The session connects to
-    /// the Bonsai IDE bridge, so the active workflow is attached to every prompt.
+    /// Adds a Claude Code command to the editor Tools menu which toggles a docked panel
+    /// running the Claude Code command line interface, and hosts the Claude Code IDE bridge
+    /// inside the editor process. The session connects to the bridge, so the open workflow
+    /// is attached to every prompt without any external daemon.
     /// </summary>
     public class ClaudeCodePlugin : IEditorPlugin
     {
+        const string ToolWindowTitle = "Claude Code";
+
         Form editorForm;
+        IEditorThemeService themeService;
+        IEditorToolWindowService toolWindowService;
+        EditorIdeBridge ideBridge;
         ToolStripSeparator menuSeparator;
-        ToolStripMenuItem openClaudeMenuItem;
-        ClaudeTerminalForm terminalForm;
+        ToolStripMenuItem claudeMenuItem;
+        ClaudeCodeView view;
+        Form floatingForm;
 
         /// <inheritdoc/>
         public void Initialize(IServiceProvider provider)
@@ -35,17 +45,29 @@ namespace Bonsai.ClaudeCode
                 return;
             }
 
+            themeService = provider.GetService(typeof(IEditorThemeService)) as IEditorThemeService;
+            toolWindowService = provider.GetService(typeof(IEditorToolWindowService)) as IEditorToolWindowService;
+            try
+            {
+                ideBridge = new EditorIdeBridge(editorForm);
+            }
+            catch (HttpListenerException ex)
+            {
+                // Without a bridge the terminal still works, only without the editor context.
+                Trace.TraceError("{0}", ex);
+            }
+
             var toolsMenu = FindToolsMenu(editorForm);
             if (toolsMenu == null)
             {
                 return;
             }
 
-            openClaudeMenuItem = new ToolStripMenuItem("Claude Code");
-            openClaudeMenuItem.Click += delegate { ShowTerminal(); };
+            claudeMenuItem = new ToolStripMenuItem(ToolWindowTitle);
+            claudeMenuItem.Click += delegate { ToggleView(); };
             menuSeparator = new ToolStripSeparator();
             toolsMenu.DropDownItems.Add(menuSeparator);
-            toolsMenu.DropDownItems.Add(openClaudeMenuItem);
+            toolsMenu.DropDownItems.Add(claudeMenuItem);
         }
 
         static ToolStripMenuItem FindToolsMenu(Form form)
@@ -60,30 +82,105 @@ namespace Bonsai.ClaudeCode
                 item => item.Text.Replace("&", string.Empty) == "Tools");
         }
 
-        void ShowTerminal()
+        bool IsViewShowing
         {
-            if (terminalForm == null || terminalForm.IsDisposed)
+            get
             {
-                terminalForm = new ClaudeTerminalForm(Environment.CurrentDirectory);
-                terminalForm.Owner = editorForm;
-                terminalForm.Show();
+                if (view == null) return false;
+                if (floatingForm != null) return floatingForm.Visible;
+                return view.Parent != null;
+            }
+        }
+
+        void ToggleView()
+        {
+            if (IsViewShowing)
+            {
+                HideView();
+            }
+            else ShowView();
+        }
+
+        void ShowView()
+        {
+            if (view == null)
+            {
+                view = new ClaudeCodeView(themeService, ideBridge?.Port);
+            }
+
+            if (!view.IsSessionActive)
+            {
+                view.StartSession();
+            }
+
+            if (toolWindowService != null)
+            {
+                toolWindowService.ShowToolWindow(ToolWindowTitle, view);
+            }
+            else ShowFloatingForm();
+
+            view.FocusTerminal();
+        }
+
+        void HideView()
+        {
+            if (floatingForm != null)
+            {
+                floatingForm.Hide();
+            }
+            else toolWindowService.HideToolWindow(view);
+        }
+
+        /// <summary>
+        /// Editors without the tool window service host the view in a floating window owned
+        /// by the editor, which hides instead of closing so the session survives.
+        /// </summary>
+        void ShowFloatingForm()
+        {
+            if (floatingForm == null)
+            {
+                floatingForm = new Form();
+                floatingForm.Text = ToolWindowTitle;
+                floatingForm.ClientSize = new Size(960, 600);
+                floatingForm.MinimumSize = new Size(400, 300);
+                floatingForm.ShowInTaskbar = false;
+                view.Dock = DockStyle.Fill;
+                floatingForm.Controls.Add(view);
+                floatingForm.FormClosing += floatingForm_FormClosing;
+                floatingForm.Show(editorForm);
             }
             else
             {
-                terminalForm.Activate();
+                floatingForm.Show();
+                floatingForm.Activate();
+            }
+        }
+
+        void floatingForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                floatingForm.Hide();
             }
         }
 
         /// <inheritdoc/>
         public void Dispose()
         {
-            if (terminalForm != null && !terminalForm.IsDisposed)
+            if (floatingForm != null)
             {
-                terminalForm.Close();
+                floatingForm.FormClosing -= floatingForm_FormClosing;
+                floatingForm.Dispose();
+                floatingForm = null;
             }
 
-            openClaudeMenuItem?.Dispose();
+            view?.Dispose();
+            view = null;
+            claudeMenuItem?.Dispose();
             menuSeparator?.Dispose();
+            ideBridge?.Dispose();
+            ideBridge = null;
         }
     }
 }
