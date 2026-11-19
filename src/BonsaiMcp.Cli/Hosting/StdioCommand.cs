@@ -14,7 +14,10 @@ static class StdioCommand
     const string Instructions = "Tools for Bonsai (bonsai-rx.org) visual reactive programming projects. "
         + "Call getOpenWorkflows to see what the user has open in the Bonsai editor, getWorkflow for a "
         + "compact outline of a .bonsai file, getOperatorCatalogue to find installed operators and "
-        + "getOperator for one operator's properties and the XML to paste into a workflow.";
+        + "getOperator for one operator's properties and the XML to paste into a workflow. "
+        + "When the Bonsai editor has a workflow open, getWorkflow reads that editor's live content, "
+        + "unsaved edits included, and editWorkflow changes the open workflow in place as one undo step, "
+        + "leaving it unsaved for the user to review.";
 
     public static async Task<int> RunAsync(string[] args)
     {

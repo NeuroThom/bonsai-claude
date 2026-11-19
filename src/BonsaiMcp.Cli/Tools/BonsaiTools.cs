@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using BonsaiMcp.Catalogue;
 using BonsaiMcp.Bridge.Mcp;
+using BonsaiMcp.Cli.Live;
 using BonsaiMcp.Editors;
 using BonsaiMcp.Project;
 using BonsaiMcp.Workflow;
@@ -9,9 +10,10 @@ using BonsaiMcp.Workflow;
 namespace BonsaiMcp.Cli.Tools;
 
 /// <summary>
-/// The Bonsai MCP tools: open workflows, workflow outline, operator catalogue and operator detail.
-/// All read-only in v1. Defaults resolve against the active editor so "the workflow" and
-/// "this project" need no arguments when one editor is in front.
+/// The Bonsai MCP tools: open workflows, workflow outline, operator catalogue, operator detail and the
+/// live edit. Defaults resolve against the active editor so "the workflow" and "this project" need no
+/// arguments when one editor is in front, and a workflow an editor has open is read from that editor
+/// rather than from disk.
 /// </summary>
 sealed class BonsaiTools
 {
@@ -20,14 +22,18 @@ sealed class BonsaiTools
 
     readonly Func<IReadOnlyList<EditorInfo>> snapshot;
     readonly CatalogueCache cache = new();
+    readonly LiveWorkflowTools live;
 
     /// <summary>
     /// <paramref name="snapshot"/> supplies the current editors; pass <see cref="EditorMonitor.Refresh"/>
     /// from a long-lived monitor so the sticky active flag survives the terminal taking focus.
+    /// <paramref name="bridges"/> finds the editor behind a live call, and defaults to the endpoint
+    /// files of the running editors.
     /// </summary>
-    public BonsaiTools(Func<IReadOnlyList<EditorInfo>>? snapshot = null)
+    public BonsaiTools(Func<IReadOnlyList<EditorInfo>>? snapshot = null, BridgeLocator? bridges = null)
     {
         this.snapshot = snapshot ?? EditorDetector.Snapshot;
+        live = new LiveWorkflowTools(bridges ?? new BridgeLocator(this.snapshot));
     }
 
     public IEnumerable<ToolDefinition> CreateAll()
@@ -45,19 +51,24 @@ sealed class BonsaiTools
         {
             Name = "getWorkflow",
             Description = "Read a .bonsai workflow as a compact outline (default) or raw XML. The outline "
-                + "prints one node per line with xmlns prefixes, property values, edges and expanded "
-                + "IncludeWorkflow targets. Without a path it reads the workflow open in the active Bonsai editor.",
+                + "prints one node per line with its address, xmlns prefixes, property values, edges and "
+                + "expanded IncludeWorkflow targets. When a Bonsai editor has the workflow open the "
+                + "content comes from that editor, unsaved edits included, and the first lines say so. "
+                + "Without a path it reads the workflow open in the active Bonsai editor.",
             InputSchemaJson = """
                 {"type":"object","properties":{
                   "path":{"type":"string","description":"Path of the .bonsai file. Defaults to the active editor's workflow."},
                   "format":{"type":"string","enum":["outline","xml"],"description":"outline (default) or the raw XML file."},
+                  "source":{"type":"string","enum":["auto","editor","disk"],"description":"auto (default) reads from the Bonsai editor when one has this workflow open and from disk otherwise; editor insists on the editor's live content; disk reads the saved file."},
+                  "editorPid":{"type":"integer","description":"Process id of the Bonsai editor to read from, when several have the same workflow open."},
                   "resolveIncludes":{"type":"boolean","description":"Expand IncludeWorkflow nodes inline (default true)."},
                   "maxDepth":{"type":"integer","description":"How many levels of groups and includes to expand (default 3)."},
                   "includeProperties":{"type":"boolean","description":"Print operator property values (default true)."}
                 },"additionalProperties":false}
                 """,
-            Handler = (args, ct) => Task.FromResult(GetWorkflow(args)),
+            Handler = GetWorkflowAsync,
         };
+        yield return live.CreateEditWorkflow();
         yield return new ToolDefinition
         {
             Name = "getOperatorCatalogue",
@@ -119,16 +130,54 @@ sealed class BonsaiTools
         return result.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    string GetWorkflow(JsonElement? args)
+    async Task<string> GetWorkflowAsync(JsonElement? args, CancellationToken cancellationToken)
     {
-        var path = GetString(args, "path") ?? ActiveWorkflowPath();
-        path = Path.GetFullPath(path);
+        var source = GetString(args, "source") ?? "auto";
+        if (source is not ("auto" or "editor" or "disk"))
+        {
+            throw new ToolException($"unknown source '{source}'; use \"auto\", \"editor\" or \"disk\"");
+        }
+
+        var format = GetString(args, "format") ?? "outline";
+        if (format is not ("outline" or "xml"))
+        {
+            throw new ToolException($"unknown format '{format}'; use \"outline\" or \"xml\"");
+        }
+
+        var options = new OutlineOptions
+        {
+            ResolveIncludes = GetBool(args, "resolveIncludes") ?? true,
+            MaxDepth = GetInt(args, "maxDepth") ?? 3,
+            IncludeProperties = GetBool(args, "includeProperties") ?? true,
+        };
+        var requested = GetString(args, "path");
+        LiveWorkflowTools.CheckPath(requested);
+        LiveWorkflowTools.CheckWorkflowPath(GetString(args, "workflowPath"));
+        var editorPid = GetInt(args, "editorPid");
+        if (source != "disk")
+        {
+            // In auto the live path is taken only when an editor really has this workflow open, or the
+            // caller named one; anything less certain reads the file, which is what the caller asked for.
+            var editor = source == "editor"
+                ? live.FindForRead(requested, editorPid, required: true)
+                : live.FindForRead(requested, editorPid, required: false);
+            if (editor != null)
+            {
+                return await live.ReadAsync(editor, format, options, cancellationToken);
+            }
+        }
+
+        return GetWorkflowFromDisk(requested, format, options);
+    }
+
+    string GetWorkflowFromDisk(string? requested, string format, OutlineOptions options)
+    {
+        var path = Path.GetFullPath(requested ?? ActiveWorkflowPath());
         if (!File.Exists(path))
         {
             throw new ToolException($"workflow not found: {path}");
         }
 
-        var format = GetString(args, "format") ?? "outline";
         if (format == "xml")
         {
             var length = new FileInfo(path).Length;
@@ -141,20 +190,11 @@ sealed class BonsaiTools
             return File.ReadAllText(path);
         }
 
-        if (format != "outline")
-        {
-            throw new ToolException($"unknown format '{format}'; use \"outline\" or \"xml\"");
-        }
-
-        var options = new OutlineOptions
-        {
-            ResolveIncludes = GetBool(args, "resolveIncludes") ?? true,
-            MaxDepth = GetInt(args, "maxDepth") ?? 3,
-            IncludeProperties = GetBool(args, "includeProperties") ?? true,
-        };
         var document = WorkflowDocument.Load(path);
         var resolver = new IncludeResolver(ProjectLocator.FindProjectRoot(path));
-        return WorkflowOutline.Write(document, options, resolver);
+        var outline = WorkflowOutline.Write(document, options, resolver);
+        var provenance = live.DiskProvenance(path);
+        return provenance == null ? outline : provenance + Environment.NewLine + outline;
     }
 
     string GetOperatorCatalogue(JsonElement? args)
