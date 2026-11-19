@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+  <title>Terminal</title>
+  <link rel="stylesheet" href="xterm.css">
+  <style>
+    :root {
+      --page-background: transparent;
+      --scrollbar-thumb: rgba(121, 121, 121, 0.4);
+      --scrollbar-thumb-hover: rgba(100, 100, 100, 0.7);
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--page-background);
+    }
+    #terminal {
+      position: absolute;
+      top: 4px;
+      left: 8px;
+      right: 0;
+      bottom: 0;
+    }
+    .xterm .xterm-viewport {
+      background-color: transparent;
+    }
+    .xterm-viewport::-webkit-scrollbar {
+      width: 10px;
+    }
+    .xterm-viewport::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .xterm-viewport::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+    }
+    .xterm-viewport::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+    }
+  </style>
+  <script src="xterm.js"></script>
+  <script src="xterm-addon-fit.js"></script>
+</head>
+<body>
+  <div id="terminal"></div>
+  <script>
+    (function () {
+      'use strict';
+
+      // Message protocol with the host:
+      //   page to host: { type: 'ready' | 'resize', cols, rows }, { type: 'input' | 'binary', data },
+      //                 { type: 'copy', data }, { type: 'paste' }, { type: 'openLink', uri }
+      //   host to page: base64 strings carrying raw UTF-8 output from the pseudoconsole;
+      //                 everything else goes through window.terminalHost via ExecuteScriptAsync.
+      var webview = window.chrome && window.chrome.webview;
+      var config = window.terminalHostConfig || {};
+      var options = config.options || {};
+      var container = document.getElementById('terminal');
+
+      function post(message) {
+        if (webview) webview.postMessage(message);
+      }
+
+      function isDark(color) {
+        var match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(color || '');
+        if (!match) return true;
+        var r = parseInt(match[1], 16), g = parseInt(match[2], 16), b = parseInt(match[3], 16);
+        return (0.299 * r + 0.587 * g + 0.114 * b) < 128;
+      }
+
+      function applyPageColors(theme) {
+        var style = document.documentElement.style;
+        var dark = isDark(theme && theme.background);
+        style.colorScheme = dark ? 'dark' : 'light';
+        if (theme && theme.background) style.setProperty('--page-background', theme.background);
+        style.setProperty('--scrollbar-thumb', dark ? 'rgba(121, 121, 121, 0.4)' : 'rgba(100, 100, 100, 0.4)');
+        style.setProperty('--scrollbar-thumb-hover', dark ? 'rgba(100, 100, 100, 0.7)' : 'rgba(100, 100, 100, 0.7)');
+      }
+
+      var terminalOptions = {
+        cursorBlink: true,
+        scrollback: config.scrollback || 5000,
+        fontFamily: options.fontFamily,
+        fontSize: options.fontSize,
+        theme: options.theme,
+        minimumContrastRatio: 4.5,
+        drawBoldTextInBrightColors: true,
+        allowProposedApi: false,
+        linkHandler: {
+          activate: function (event, uri) { post({ type: 'openLink', uri: uri }); },
+          allowNonHttpProtocols: false
+        }
+      };
+      if (config.windowsBuild) {
+        terminalOptions.windowsPty = { backend: 'conpty', buildNumber: config.windowsBuild };
+      }
+
+      applyPageColors(options.theme);
+      var term = new Terminal(terminalOptions);
+      var fitAddon = new FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+      term.open(container);
+      fitAddon.fit();
+
+      function copySelection() {
+        if (!term.hasSelection()) return;
+        post({ type: 'copy', data: term.getSelection() });
+        term.clearSelection();
+      }
+
+      function requestPaste() {
+        post({ type: 'paste' });
+      }
+
+      // Windows terminal conventions, as in VS Code: Ctrl+C copies when there is a selection
+      // and interrupts otherwise; Ctrl+V, Ctrl+Shift+V and Shift+Insert paste through the host
+      // so the clipboard is read natively and bracketed paste mode is honoured.
+      term.attachCustomKeyEventHandler(function (e) {
+        if (e.type !== 'keydown') return true;
+        var key = e.key.toLowerCase();
+        if (e.ctrlKey && !e.altKey && !e.metaKey) {
+          if (key === 'c' && (e.shiftKey || term.hasSelection())) {
+            e.preventDefault();
+            copySelection();
+            return false;
+          }
+          if (key === 'v') {
+            e.preventDefault();
+            requestPaste();
+            return false;
+          }
+          if (key === 'insert') {
+            e.preventDefault();
+            copySelection();
+            return false;
+          }
+        }
+        if (e.shiftKey && !e.ctrlKey && !e.altKey && key === 'insert') {
+          e.preventDefault();
+          requestPaste();
+          return false;
+        }
+        return true;
+      });
+
+      // Right click copies the selection if there is one and pastes otherwise.
+      container.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        if (term.hasSelection()) copySelection();
+        else requestPaste();
+      });
+
+      term.onData(function (data) { post({ type: 'input', data: data }); });
+      term.onBinary(function (data) { post({ type: 'binary', data: data }); });
+      term.onResize(function (size) { post({ type: 'resize', cols: size.cols, rows: size.rows }); });
+
+      var fitPending = false;
+      new ResizeObserver(function () {
+        if (fitPending) return;
+        fitPending = true;
+        window.requestAnimationFrame(function () {
+          fitPending = false;
+          fitAddon.fit();
+        });
+      }).observe(container);
+
+      function decode(base64) {
+        var binary = window.atob(base64);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+      }
+
+      if (webview) {
+        webview.addEventListener('message', function (e) {
+          if (typeof e.data === 'string') term.write(decode(e.data));
+        });
+      }
+
+      window.terminalHost = {
+        applyOptions: function (newOptions) {
+          applyPageColors(newOptions.theme);
+          term.options.theme = newOptions.theme;
+          term.options.fontFamily = newOptions.fontFamily;
+          term.options.fontSize = newOptions.fontSize;
+          fitAddon.fit();
+          return { cols: term.cols, rows: term.rows };
+        },
+        paste: function (text) { term.paste(text); },
+        focus: function () { term.focus(); }
+      };
+
+      post({ type: 'ready', cols: term.cols, rows: term.rows });
+      term.focus();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Embedded terminal control for WinForms: a Windows pseudoconsole (ConPTY) bridged to xterm.js rendered in WebView2, the architecture of the VS Code integrated terminal.</Description>
+    <TargetFramework>net472</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Bonsai.ClaudeCode.Terminal</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned to the version Bonsai.Editor references, so the plugin binds to the WebView2
+         assemblies already loaded in the editor process without a version conflict. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2792.45" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Vendored xterm.js assets (xterm 5.3.0 and xterm-addon-fit 0.8.0 from registry.npmjs.org),
+         embedded so the plugin deploys as a single assembly; extracted at runtime and served
+         through a WebView2 virtual host mapping. -->
+    <EmbeddedResource Include="Assets\*" LogicalName="Assets/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
