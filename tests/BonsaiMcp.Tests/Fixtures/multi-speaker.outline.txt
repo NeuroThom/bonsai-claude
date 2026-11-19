@@ -1,5 +1,6 @@
 workflow <fixtures>\multi-speaker.bonsai  (Bonsai 2.9.0; 52 nodes, 1 include, 0 groups)
 xmlns p1=Bonsai.Mixer rx=Bonsai.Reactive;assembly=Bonsai.Core scr=Bonsai.Scripting.Expressions dsp=Bonsai.Dsp p2=;assembly=Extensions sys=System;assembly=mscorlib
+paths node addresses are zero-based node indices, nested workflows separated by periods, and edges name the same addresses
 nodes
   0 p1:CreateMixerContext {SampleRate=44100}
   1 p1:StartMixer
@@ -48,20 +49,21 @@ nodes
   44 ExternalizedMapping {Value as FilterKernel}
   45 PropertySource<dsp:MatrixReader,sys:String> {MemberName=Path}
   46 IncludeWorkflow Extensions\LoadKernel.bonsai  -> Extensions\LoadKernel.bonsai
+      (included workflow, read only: the numbers are positions in that file, not editable addresses)
       0 WorkflowInput "Source1"
       1 rx:SelectMany "LoadKernel"
-          0 WorkflowInput "Source1"
-          1 rx:AsyncSubject "Path"
-          2 SubscribeSubject "ChannelCount"
-          3 PropertyMapping {ChannelCount}
-          4 SubscribeSubject "Path"
-          5 PropertyMapping {Path}
-          6 dsp:MatrixReader {Offset=0, SampleRate=0, ChannelCount=1, BufferLength=0, Depth=F32, Layout=RowMajor}
-          7 SubscribeSubject "Path"
-          8 scr:ExpressionCondition {Expression=!string.IsNullOrEmpty(it)}
-          9 rx:SubscribeWhen
-          10 WorkflowOutput
-          edges 0>1 2>3 3>6 4>5 5>6:2 6>9 7>8 8>9:2 9>10
+          1.0 WorkflowInput "Source1"
+          1.1 rx:AsyncSubject "Path"
+          1.2 SubscribeSubject "ChannelCount"
+          1.3 PropertyMapping {ChannelCount}
+          1.4 SubscribeSubject "Path"
+          1.5 PropertyMapping {Path}
+          1.6 dsp:MatrixReader {Offset=0, SampleRate=0, ChannelCount=1, BufferLength=0, Depth=F32, Layout=RowMajor}
+          1.7 SubscribeSubject "Path"
+          1.8 scr:ExpressionCondition {Expression=!string.IsNullOrEmpty(it)}
+          1.9 rx:SubscribeWhen
+          1.10 WorkflowOutput
+          edges 1.0>1.1 1.2>1.3 1.3>1.6 1.4>1.5 1.5>1.6:2 1.6>1.9 1.7>1.8 1.8>1.9:2 1.9>1.10
       2 WorkflowOutput
       edges 0>1 1>2
   47 PropertyMapping {Kernel}

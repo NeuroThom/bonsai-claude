@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 
@@ -32,9 +33,25 @@ public sealed record OutlineOptions
 /// properties, nested workflows indented, and the edge list as <c>from&gt;to</c> pairs. Meant to be
 /// read by a language model in place of the raw XML, at a fraction of the tokens.
 /// </summary>
+/// <remarks>
+/// Every node line opens with the node address the Bonsai editor uses, zero-based node indices with
+/// nested workflows separated by periods, and the edges of a graph name the same addresses, so an
+/// address read here can be handed straight back to the editor. An included file is numbered from its
+/// own root, because the editor holds that subtree read only and takes no addresses into it.
+/// </remarks>
 public sealed class WorkflowOutline
 {
     const int Indent = 4;
+
+    /// <summary>
+    /// The one line that teaches the address printed before each node and on both ends of each edge.
+    /// The wording matches the header the editor selection carries, so the model meets one vocabulary
+    /// for node addresses.
+    /// </summary>
+    const string PathsHeader = "paths node addresses are zero-based node indices, nested workflows separated by periods, and edges name the same addresses";
+
+    /// <summary>Printed above the nodes of an expanded include, which the editor refuses to edit.</summary>
+    const string ReadOnlyInclude = "(included workflow, read only: the numbers are positions in that file, not editable addresses)";
 
     readonly OutlineOptions options;
     readonly IncludeResolver resolver;
@@ -86,8 +103,9 @@ public sealed class WorkflowOutline
             chain.Add(document.Path);
         }
 
+        output.AppendLine(PathsHeader);
         output.AppendLine("nodes");
-        WriteGraph(document.Root, document.Path, depth: 0, indent: Indent / 2, chain);
+        WriteGraph(document.Root, document.Path, depth: 0, indent: Indent / 2, chain, pathPrefix: "");
     }
 
     static string FormatNamespace(string declaration)
@@ -107,11 +125,16 @@ public sealed class WorkflowOutline
 
     // rootPath is the workflow the editor opened: the editor resolves every include, at any nesting
     // depth and inside included files, against that workflow's directory.
-    void WriteGraph(WorkflowGraph graph, string? rootPath, int depth, int indent, HashSet<string> chain)
+    // pathPrefix is the address of the workflow being written, empty at the root and empty again at the
+    // root of an included file, which is numbered from itself because the editor takes no addresses
+    // into a read only subtree.
+    void WriteGraph(WorkflowGraph graph, string? rootPath, int depth, int indent, HashSet<string> chain, string pathPrefix)
     {
         foreach (var node in graph.Nodes)
         {
-            output.Append(' ', indent).Append(node.Index).Append(' ').Append(DescribeNode(node, rootPath, out var resolvedInclude));
+            var path = NodePath(pathPrefix, node.Index);
+            output.Append(' ', indent).Append(path).Append(' ')
+                .Append(DescribeNode(node, rootPath, out var resolvedInclude));
             output.AppendLine();
 
             if (node.Nested != null)
@@ -123,7 +146,7 @@ public sealed class WorkflowOutline
                 }
                 else
                 {
-                    WriteGraph(node.Nested, rootPath, depth + 1, indent + Indent, chain);
+                    WriteGraph(node.Nested, rootPath, depth + 1, indent + Indent, chain, path);
                 }
             }
             else if (resolvedInclude != null)
@@ -132,7 +155,14 @@ public sealed class WorkflowOutline
             }
         }
 
-        WriteEdges(graph, indent);
+        WriteEdges(graph, indent, pathPrefix);
+    }
+
+    /// <summary>The address of a node: the address of its graph, then its own index.</summary>
+    static string NodePath(string pathPrefix, int index)
+    {
+        var text = index.ToString(CultureInfo.InvariantCulture);
+        return pathPrefix.Length == 0 ? text : pathPrefix + "." + text;
     }
 
     void WriteInclude(string path, string? rootPath, int depth, int indent, HashSet<string> chain)
@@ -162,7 +192,8 @@ public sealed class WorkflowOutline
                 return;
             }
 
-            WriteGraph(included.Root, rootPath, depth + 1, indent, chain);
+            output.Append(' ', indent).AppendLine(ReadOnlyInclude);
+            WriteGraph(included.Root, rootPath, depth + 1, indent, chain, pathPrefix: "");
         }
         finally
         {
@@ -342,7 +373,7 @@ public sealed class WorkflowOutline
         return (typeName ?? "") + "{" + string.Join(", ", parts) + "}";
     }
 
-    void WriteEdges(WorkflowGraph graph, int indent)
+    void WriteEdges(WorkflowGraph graph, int indent, string pathPrefix)
     {
         if (graph.Edges.Count == 0)
         {
@@ -353,9 +384,13 @@ public sealed class WorkflowOutline
         line.Append(' ', indent).Append("edges");
         foreach (var edge in graph.Edges)
         {
-            var token = edge.Slot is int slot ? $"{edge.From}>{edge.To}:{slot}"
-                : edge.Label.Length == 0 || edge.Label == "Source1" ? $"{edge.From}>{edge.To}"
-                : $"{edge.From}>{edge.To}:{edge.Label}";
+            // Both ends carry the address of the node line above, so an edge can be read without
+            // working out which graph its indices belong to.
+            var from = NodePath(pathPrefix, edge.From);
+            var to = NodePath(pathPrefix, edge.To);
+            var token = edge.Slot is int slot ? $"{from}>{to}:{slot}"
+                : edge.Label.Length == 0 || edge.Label == "Source1" ? $"{from}>{to}"
+                : $"{from}>{to}:{edge.Label}";
             if (line.Length + 1 + token.Length > options.EdgeLineWidth)
             {
                 output.AppendLine(line.ToString());
