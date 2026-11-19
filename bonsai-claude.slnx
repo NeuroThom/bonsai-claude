@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Bonsai.ClaudeCode/Bonsai.ClaudeCode.csproj" />
     <Project Path="src/BonsaiMcp.Cli/BonsaiMcp.Cli.csproj" />
     <Project Path="src/BonsaiMcp/BonsaiMcp.csproj" />
   </Folder>

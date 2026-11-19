@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Claude Code integration plugin for the Bonsai editor: an embedded terminal connected to the editor IDE bridge.</Description>
+    <TargetFramework>net472</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Bonsai.ClaudeCode</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- The editor plugin API lives in the NeuroThom fork of bonsai-rx/bonsai (branch
+         editor-extensions) until it ships upstream; build the fork first:
+         dotnet build Bonsai\Bonsai.csproj -f net48 -->
+    <BonsaiForkArtifacts Condition="'$(BonsaiForkArtifacts)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\bonsai-rx\bonsai\artifacts\bin</BonsaiForkArtifacts>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Bonsai.Core">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Core\debug_net472\Bonsai.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Bonsai.Design">
+      <HintPath>$(BonsaiForkArtifacts)\Bonsai.Design\debug_net472\Bonsai.Design.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
