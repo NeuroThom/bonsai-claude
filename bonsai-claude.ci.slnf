@@ -1,0 +1,13 @@
+{
+  "solution": {
+    "path": "bonsai-claude.slnx",
+    "projects": [
+      "src\\Bonsai.ClaudeCode.Terminal.Harness\\Bonsai.ClaudeCode.Terminal.Harness.csproj",
+      "src\\Bonsai.ClaudeCode.Terminal\\Bonsai.ClaudeCode.Terminal.csproj",
+      "src\\BonsaiMcp.Bridge\\BonsaiMcp.Bridge.csproj",
+      "src\\BonsaiMcp.Cli\\BonsaiMcp.Cli.csproj",
+      "src\\BonsaiMcp\\BonsaiMcp.csproj",
+      "tests\\BonsaiMcp.Tests\\BonsaiMcp.Tests.csproj"
+    ]
+  }
+}

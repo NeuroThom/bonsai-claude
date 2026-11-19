@@ -30,6 +30,15 @@ dotnet test
 
 The executable lands at `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe`.
 
+The editor plugin (`Bonsai.ClaudeCode`) needs a local build of the bonsai-rx fork; see
+[the plugin article](docs/articles/claude-code-plugin.md). Without it, build and test everything
+else through the solution filter that CI uses:
+
+```
+dotnet build bonsai-claude.ci.slnf
+dotnet test bonsai-claude.ci.slnf
+```
+
 ## Set up with Claude Code
 
 Register the MCP tool server once (user scope makes it available in every project):
