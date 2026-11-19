@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -8,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using Bonsai.ClaudeCode;
 using Bonsai.Design;
+using BonsaiMcp.Bridge.Mcp;
 
 [assembly: EditorPlugin(typeof(ClaudeCodePlugin))]
 
@@ -23,6 +25,8 @@ namespace Bonsai.ClaudeCode
     public class ClaudeCodePlugin : IEditorPlugin
     {
         const string ToolWindowTitle = "Claude Code";
+        const string ShowPanelText = "Show Panel";
+        const string AllowEditsText = "Allow workflow edits";
 
         // Services added to the editor after the plugin extension point are held as delegates
         // and disposables, never as fields of their own types, so this class still loads on
@@ -34,8 +38,15 @@ namespace Bonsai.ClaudeCode
         bool darkTheme = true;
         EditorIdeBridge ideBridge;
         IDisposable selectionTracker;
+        IDisposable liveWorkflowService;
+        IReadOnlyList<ToolDefinition> liveWorkflowTools;
+        Action<bool> setAllowEdits;
+        bool allowedEditsOnce;
         ToolStripSeparator menuSeparator;
+        ToolStripSeparator claudeMenuSeparator;
         ToolStripMenuItem claudeMenuItem;
+        ToolStripMenuItem showPanelMenuItem;
+        ToolStripMenuItem allowEditsMenuItem;
         ClaudeCodeView view;
         Form floatingForm;
 
@@ -77,7 +88,18 @@ namespace Bonsai.ClaudeCode
 
             try
             {
-                ideBridge = new EditorIdeBridge(editorForm);
+                InitializeLiveWorkflowService(provider);
+            }
+            catch (TypeLoadException ex)
+            {
+                // Editors built before the workflow editing service existed cannot resolve it; the
+                // bridge then serves the IDE protocol alone and live editing is unavailable.
+                Trace.TraceWarning("{0}", ex.Message);
+            }
+
+            try
+            {
+                ideBridge = new EditorIdeBridge(editorForm, liveWorkflowTools);
             }
             catch (HttpListenerException ex)
             {
@@ -106,10 +128,59 @@ namespace Bonsai.ClaudeCode
             }
 
             claudeMenuItem = new ToolStripMenuItem(ToolWindowTitle);
-            claudeMenuItem.Click += delegate { ToggleView(); };
+            showPanelMenuItem = new ToolStripMenuItem(ShowPanelText);
+            showPanelMenuItem.Click += delegate { ToggleView(); };
+            claudeMenuItem.DropDownItems.Add(showPanelMenuItem);
+            if (setAllowEdits != null)
+            {
+                allowEditsMenuItem = new ToolStripMenuItem(AllowEditsText);
+                allowEditsMenuItem.CheckOnClick = true;
+                allowEditsMenuItem.Click += allowEditsMenuItem_Click;
+                claudeMenuSeparator = new ToolStripSeparator();
+                claudeMenuItem.DropDownItems.Add(claudeMenuSeparator);
+                claudeMenuItem.DropDownItems.Add(allowEditsMenuItem);
+            }
+
             menuSeparator = new ToolStripSeparator();
             toolsMenu.DropDownItems.Add(menuSeparator);
             toolsMenu.DropDownItems.Add(claudeMenuItem);
+        }
+
+        // Kept out of line for the same reason as CreateSelectionTracker.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void InitializeLiveWorkflowService(IServiceProvider provider)
+        {
+            var editingService = provider.GetService(typeof(IWorkflowEditingService)) as IWorkflowEditingService;
+            if (editingService == null)
+            {
+                return;
+            }
+
+            var service = new LiveWorkflowService(editingService, provider, editorForm);
+            liveWorkflowService = service;
+            liveWorkflowTools = LiveWorkflowTools.Create(service);
+            setAllowEdits = allow => service.AllowEdits = allow;
+        }
+
+        void allowEditsMenuItem_Click(object sender, EventArgs e)
+        {
+            setAllowEdits(allowEditsMenuItem.Checked);
+        }
+
+        /// <summary>
+        /// Allows live edits the first time the user opens the panel in this editor, and only then,
+        /// so that the choice survives closing the panel but never survives a restart.
+        /// </summary>
+        void AllowEditsOnce()
+        {
+            if (allowEditsMenuItem == null || allowedEditsOnce)
+            {
+                return;
+            }
+
+            allowedEditsOnce = true;
+            allowEditsMenuItem.Checked = true;
+            setAllowEdits(true);
         }
 
         // Kept out of line so a missing selection service type surfaces as a TypeLoadException
@@ -190,6 +261,7 @@ namespace Bonsai.ClaudeCode
 
         void ShowView()
         {
+            AllowEditsOnce();
             if (view == null)
             {
                 view = new ClaudeCodeView(ideBridge?.Port);
@@ -265,6 +337,9 @@ namespace Bonsai.ClaudeCode
 
             view?.Dispose();
             view = null;
+            allowEditsMenuItem?.Dispose();
+            claudeMenuSeparator?.Dispose();
+            showPanelMenuItem?.Dispose();
             claudeMenuItem?.Dispose();
             menuSeparator?.Dispose();
             themeTracker?.Dispose();
@@ -273,6 +348,8 @@ namespace Bonsai.ClaudeCode
             selectionTracker = null;
             ideBridge?.Dispose();
             ideBridge = null;
+            liveWorkflowService?.Dispose();
+            liveWorkflowService = null;
         }
     }
 }

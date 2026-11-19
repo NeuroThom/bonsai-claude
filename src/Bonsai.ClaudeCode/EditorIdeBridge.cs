@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -8,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using BonsaiMcp.Bridge.Ide;
 using BonsaiMcp.Bridge.JsonRpc;
+using BonsaiMcp.Bridge.Live;
 using BonsaiMcp.Bridge.Mcp;
 
 namespace Bonsai.ClaudeCode
@@ -19,6 +21,11 @@ namespace Bonsai.ClaudeCode
     /// workflow folder connects automatically and receives the open workflow, and the workflow
     /// XML of any selected nodes, as context.
     /// </summary>
+    /// <remarks>
+    /// The same listener carries a second route with the live workflow tools, advertised by an
+    /// endpoint file of its own, so the external daemon can read and edit the open workflow
+    /// without those tools ever appearing to the command line interface on the root route.
+    /// </remarks>
     sealed class EditorIdeBridge : IDisposable
     {
         const int MaxStartAttempts = 3;
@@ -31,9 +38,12 @@ namespace Bonsai.ClaudeCode
         readonly IdeLockFile lockFile;
         readonly System.Threading.Timer refreshTimer;
         readonly object notifyLock = new object();
+        readonly string liveAuthToken;
         volatile EditorWorkflowState state;
         volatile string selectionText = string.Empty;
         EditorWorkflowState writtenState;
+        BridgeEndpointFile endpointFile;
+        string writtenEndpointPath;
         Task broadcastQueue = Task.FromResult(0);
         string lastNotifiedPath;
         volatile bool disposed;
@@ -43,8 +53,12 @@ namespace Bonsai.ClaudeCode
         /// server and writing the lock file for the specified editor window.
         /// </summary>
         /// <param name="editorForm">The main window of the workflow editor.</param>
+        /// <param name="liveTools">
+        /// The live workflow tools to serve on a route of their own, or <see langword="null"/> if
+        /// this editor cannot serve them.
+        /// </param>
         /// <exception cref="HttpListenerException">No loopback port could be bound.</exception>
-        public EditorIdeBridge(Form editorForm)
+        public EditorIdeBridge(Form editorForm, IReadOnlyList<ToolDefinition> liveTools = null)
         {
             this.editorForm = editorForm ?? throw new ArgumentNullException(nameof(editorForm));
             state = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
@@ -66,6 +80,20 @@ namespace Bonsai.ClaudeCode
             lockFile = new IdeLockFile(IdeLockFile.DefaultDirectory(), host.Port, authToken: authToken);
             WriteLockFile(state);
             lastNotifiedPath = state.FilePath;
+
+            if (liveTools != null && liveTools.Count > 0)
+            {
+                var liveRegistry = new ToolRegistry();
+                liveRegistry.AddRange(liveTools);
+                var liveServer = new McpServerCore(liveRegistry);
+                liveServer.Dispatcher.Log = TraceMessage;
+                host.AddRoute(LiveProtocol.RoutePath, liveAuthToken = IdeLockFile.NewToken(), liveServer);
+
+                // Swept before ours is written, so an editor which was killed, or whose pid has
+                // since been recycled into another program, leaves nothing for a client to dial.
+                SweepStaleEndpoints();
+                WriteEndpointFile(state);
+            }
 
             editorForm.TextChanged += EditorForm_TextChanged;
             AppDomain.CurrentDomain.ProcessExit += CurrentDomain_ProcessExit;
@@ -160,9 +188,19 @@ namespace Bonsai.ClaudeCode
         {
             var current = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
             state = current;
-            if (!current.HasSameWorkspaceFolders(writtenState))
+            var foldersChanged = !current.HasSameWorkspaceFolders(writtenState);
+            if (foldersChanged)
             {
                 WriteLockFile(current);
+            }
+
+            // The daemon picks the editor to call by the workflow it has open, so the endpoint
+            // follows the file as well as the folders.
+            if (liveAuthToken != null &&
+                (foldersChanged ||
+                 !string.Equals(current.FilePath, writtenEndpointPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                WriteEndpointFile(current);
             }
 
             lock (notifyLock)
@@ -223,9 +261,106 @@ namespace Bonsai.ClaudeCode
             }
         }
 
+        /// <summary>
+        /// Writes the endpoint file advertising the live tool route, beside the Claude Code IDE
+        /// lock file and with the same atomic temp file and rename.
+        /// </summary>
+        void WriteEndpointFile(EditorWorkflowState current)
+        {
+            try
+            {
+                var endpoint = new BridgeEndpointFile
+                {
+                    Pid = CurrentProcessId,
+                    Port = host.Port,
+                    Route = LiveProtocol.RoutePath,
+                    AuthToken = liveAuthToken,
+                    FilePath = current.FilePath ?? string.Empty,
+                    WorkspaceFolders = current.WorkspaceFolders,
+                    LockPort = host.Port,
+                };
+                endpoint.Write();
+                endpointFile = endpoint;
+                writtenEndpointPath = current.FilePath;
+            }
+            catch (IOException ex)
+            {
+                Trace.TraceError("{0}", ex);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                Trace.TraceError("{0}", ex);
+            }
+        }
+
+        /// <summary>
+        /// Deletes the endpoint files whose editor is gone, which is every file left behind by an
+        /// editor that was killed rather than closed.
+        /// </summary>
+        static void SweepStaleEndpoints()
+        {
+            string[] files;
+            try
+            {
+                files = Directory.GetFiles(BridgeEndpointFile.DefaultDirectory(), "*.json");
+            }
+            catch (IOException)
+            {
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            foreach (var file in files)
+            {
+                var endpoint = BridgeEndpointFile.Read(file);
+                if (endpoint != null &&
+                    BridgeEndpointFile.IsLiveEditor(endpoint.Pid, LiveProtocol.EditorProcessName))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (IOException ex)
+                {
+                    Trace.TraceError("{0}", ex);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    Trace.TraceError("{0}", ex);
+                }
+            }
+        }
+
+        static int CurrentProcessId
+        {
+            get
+            {
+                using (var process = Process.GetCurrentProcess())
+                {
+                    return process.Id;
+                }
+            }
+        }
+
         void CurrentDomain_ProcessExit(object sender, EventArgs e)
         {
             lockFile.Delete();
+            DeleteEndpointFile();
+        }
+
+        void DeleteEndpointFile()
+        {
+            var endpoint = endpointFile;
+            if (endpoint != null)
+            {
+                endpoint.Delete();
+            }
         }
 
         /// <summary>
@@ -244,6 +379,7 @@ namespace Bonsai.ClaudeCode
             server.ClientInitialized -= OnClientInitialized;
             refreshTimer.Dispose();
             lockFile.Delete();
+            DeleteEndpointFile();
             host.Dispose();
         }
     }
