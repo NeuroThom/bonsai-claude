@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Claude Code IDE bridge for the Bonsai editor: hand-rolled JSON-RPC and MCP server core, WebSocket host and lock file, shared by the bonsai-mcp daemon and the in-process editor plugin.</Description>
+    <!-- net472 so the Bonsai editor plugin can host the bridge in-process; net8.0-windows for the Cli. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net472;net8.0-windows</TargetFrameworks>
+    <RootNamespace>BonsaiMcp.Bridge</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BonsaiMcp.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,17 +1,18 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using BonsaiMcp.Cli.JsonRpc;
+using BonsaiMcp.Bridge.JsonRpc;
 
-namespace BonsaiMcp.Cli.Mcp;
+namespace BonsaiMcp.Bridge.Mcp;
 
 /// <summary>
 /// The MCP server protocol over any <see cref="IJsonRpcChannel"/>: <c>initialize</c>,
 /// <c>notifications/initialized</c>, <c>ping</c>, <c>tools/list</c> and <c>tools/call</c>.
 /// Transport-specific tools and notifications are layered on by the host (stdio or IDE bridge).
 /// </summary>
-sealed class McpServerCore
+public sealed class McpServerCore
 {
+    /// <summary>The server name reported in the <c>initialize</c> result.</summary>
     public const string ServerName = "bonsai-mcp";
 
     /// <summary>Protocol revisions this server knows, newest first.</summary>
@@ -20,6 +21,7 @@ sealed class McpServerCore
     readonly ToolRegistry registry;
     readonly string? instructions;
 
+    /// <summary>Creates a server over the given tools, with optional MCP <c>instructions</c> for the client.</summary>
     public McpServerCore(ToolRegistry registry, string? instructions = null)
     {
         this.registry = registry;
@@ -43,6 +45,7 @@ sealed class McpServerCore
     /// </summary>
     public event Func<IJsonRpcChannel, Task>? ClientInitialized;
 
+    /// <summary>The server version reported in the <c>initialize</c> result.</summary>
     public static string ServerVersion { get; } =
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
@@ -88,7 +91,7 @@ sealed class McpServerCore
 
     static bool IsInitializedNotification(string message)
     {
-        if (!message.Contains("notifications/initialized", StringComparison.Ordinal))
+        if (message.IndexOf("notifications/initialized", StringComparison.Ordinal) < 0)
         {
             return false;
         }

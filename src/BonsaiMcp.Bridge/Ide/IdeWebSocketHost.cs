@@ -3,17 +3,17 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
-using BonsaiMcp.Cli.JsonRpc;
-using BonsaiMcp.Cli.Mcp;
+using BonsaiMcp.Bridge.JsonRpc;
+using BonsaiMcp.Bridge.Mcp;
 
-namespace BonsaiMcp.Cli.Ide;
+namespace BonsaiMcp.Bridge.Ide;
 
 /// <summary>
 /// The WebSocket side of the IDE bridge: an <see cref="HttpListener"/> on loopback that upgrades
 /// authenticated requests and serves each client with the shared <see cref="McpServerCore"/>.
 /// Non-upgrade requests get 404; a wrong or missing token is closed with policy violation (1008).
 /// </summary>
-sealed class IdeWebSocketHost : IDisposable
+public sealed class IdeWebSocketHost : IDisposable
 {
     readonly McpServerCore server;
     readonly string authToken;
@@ -21,21 +21,29 @@ sealed class IdeWebSocketHost : IDisposable
     readonly CancellationTokenSource cancellation = new();
     readonly object gate = new();
     readonly List<IJsonRpcChannel> clients = [];
+    readonly HashSet<IJsonRpcChannel> initializedClients = [];
     Task? acceptLoop;
 
+    /// <summary>
+    /// Prepares a host on <paramref name="port"/> (0 picks a free ephemeral port) that accepts only
+    /// clients presenting <paramref name="authToken"/>; nothing is bound until <see cref="Start"/>.
+    /// </summary>
     public IdeWebSocketHost(int port, string authToken, McpServerCore server)
     {
         this.server = server;
         this.authToken = authToken;
         Port = port == 0 ? FindFreePort() : port;
         listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
+        server.ClientInitialized += MarkInitialized;
     }
 
+    /// <summary>The loopback port the host listens on.</summary>
     public int Port { get; }
 
     /// <summary>Called with a line for the server log; wire to stderr, never stdout.</summary>
     public Action<string>? Log { get; set; }
 
+    /// <summary>The number of authenticated clients currently connected.</summary>
     public int ClientCount
     {
         get
@@ -45,6 +53,34 @@ sealed class IdeWebSocketHost : IDisposable
                 return clients.Count;
             }
         }
+    }
+
+    /// <summary>
+    /// The number of connected clients that completed the MCP handshake (sent
+    /// <c>notifications/initialized</c>), the only ones server notifications may reach.
+    /// </summary>
+    public int InitializedClientCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return initializedClients.Count;
+            }
+        }
+    }
+
+    Task MarkInitialized(IJsonRpcChannel channel)
+    {
+        lock (gate)
+        {
+            if (clients.Contains(channel))
+            {
+                initializedClients.Add(channel);
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>Binds the port (throwing on conflict, so callers can fail fast) and starts accepting.</summary>
@@ -124,6 +160,7 @@ sealed class IdeWebSocketHost : IDisposable
             lock (gate)
             {
                 clients.Remove(channel);
+                initializedClients.Remove(channel);
             }
 
             Log?.Invoke("client disconnected");
@@ -132,12 +169,18 @@ sealed class IdeWebSocketHost : IDisposable
     }
 
     /// <summary>Sends a message (a notification) to every connected client; a dead client is skipped.</summary>
-    public async Task BroadcastAsync(string message)
+    public Task BroadcastAsync(string message) => BroadcastAsync(message, initializedOnly: false);
+
+    /// <summary>
+    /// Sends a message (a notification) to the connected clients, only to those that completed the
+    /// MCP handshake when <paramref name="initializedOnly"/> is true; a dead client is skipped.
+    /// </summary>
+    public async Task BroadcastAsync(string message, bool initializedOnly)
     {
         List<IJsonRpcChannel> snapshot;
         lock (gate)
         {
-            snapshot = [.. clients];
+            snapshot = initializedOnly ? [.. initializedClients] : [.. clients];
         }
 
         foreach (var client in snapshot)
@@ -161,7 +204,10 @@ sealed class IdeWebSocketHost : IDisposable
             return null;
         }
 
-        var protocols = offered.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var protocols = offered!.Split(',')
+            .Select(p => p.Trim())
+            .Where(p => p.Length > 0)
+            .ToArray();
         return protocols.FirstOrDefault(p => p.Equals("mcp", StringComparison.OrdinalIgnoreCase))
             ?? (protocols.Length > 0 ? protocols[0] : null);
     }
@@ -175,7 +221,24 @@ sealed class IdeWebSocketHost : IDisposable
 
         var expected = Encoding.UTF8.GetBytes(authToken);
         var actual = Encoding.UTF8.GetBytes(presented);
-        return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
+        return expected.Length == actual.Length && FixedTimeEquals(expected, actual);
+    }
+
+    static bool FixedTimeEquals(byte[] expected, byte[] actual)
+    {
+#if NETCOREAPP2_1_OR_GREATER
+        return CryptographicOperations.FixedTimeEquals(expected, actual);
+#else
+        // Same contract as CryptographicOperations.FixedTimeEquals, which .NET Framework lacks:
+        // the time taken depends only on the length, never on where the first difference is.
+        var difference = 0;
+        for (var i = 0; i < expected.Length; i++)
+        {
+            difference |= expected[i] ^ actual[i];
+        }
+
+        return difference == 0;
+#endif
     }
 
     static async Task CloseQuietlyAsync(WebSocket socket, WebSocketCloseStatus status, string reason)
@@ -207,8 +270,10 @@ sealed class IdeWebSocketHost : IDisposable
         return port;
     }
 
+    /// <summary>Stops accepting, cancels every client session and releases the port.</summary>
     public void Dispose()
     {
+        server.ClientInitialized -= MarkInitialized;
         cancellation.Cancel();
         try
         {

@@ -1,8 +1,9 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using BonsaiMcp.Bridge.Ide;
+using BonsaiMcp.Bridge.Mcp;
 using BonsaiMcp.Cli.Ide;
-using BonsaiMcp.Cli.Mcp;
 using BonsaiMcp.Editors;
 
 namespace BonsaiMcp.Tests;
@@ -225,6 +226,30 @@ public class IdeBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializedOnlyBroadcastWaitsForTheHandshake()
+    {
+        using var client = await ConnectAsync(token);
+        await RequestAsync(client, """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}""");
+        await host.BroadcastAsync("""{"jsonrpc":"2.0","method":"early"}""", initializedOnly: true);
+
+        var sniff = ReceiveAsync(client);
+        await Task.Delay(300);
+        Assert.False(sniff.IsCompleted, "a client mid-handshake received an initialized-only broadcast");
+
+        await SendAsync(client, """{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (host.InitializedClientCount == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(1, host.InitializedClientCount);
+        await host.BroadcastAsync("""{"jsonrpc":"2.0","method":"selection_changed","params":{"text":""}}""", initializedOnly: true);
+        var (message, _) = await sniff;
+        Assert.Contains("selection_changed", message);
+    }
+
+    [Fact]
     public async Task HeartbeatRepushesTheActiveContextToLateSubscribers()
     {
         // The CLI subscribes to notifications after the connection settles, so a client that missed
@@ -237,6 +262,9 @@ public class IdeBridgeTests : IDisposable
 
         using var client = await ConnectAsync(token);
         await RequestAsync(client, """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}""");
+
+        // Pushes only reach clients that completed the handshake.
+        await SendAsync(client, """{"jsonrpc":"2.0","method":"notifications/initialized"}""");
 
         // Drain until a heartbeat selection_changed arrives (the initialized push may come first).
         for (var i = 0; i < 4; i++)

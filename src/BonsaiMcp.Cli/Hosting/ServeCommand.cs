@@ -1,7 +1,8 @@
 using System.Net;
 using System.Runtime.InteropServices;
+using BonsaiMcp.Bridge.Ide;
+using BonsaiMcp.Bridge.Mcp;
 using BonsaiMcp.Cli.Ide;
-using BonsaiMcp.Cli.Mcp;
 using BonsaiMcp.Editors;
 
 namespace BonsaiMcp.Cli.Hosting;

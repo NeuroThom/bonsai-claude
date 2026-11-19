@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BonsaiMcp\BonsaiMcp.csproj" />
+    <ProjectReference Include="..\BonsaiMcp.Bridge\BonsaiMcp.Bridge.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using BonsaiMcp.Cli.JsonRpc;
-using BonsaiMcp.Cli.Mcp;
+using BonsaiMcp.Bridge.JsonRpc;
+using BonsaiMcp.Bridge.Mcp;
 using BonsaiMcp.Cli.Tools;
 using BonsaiMcp.Editors;
 

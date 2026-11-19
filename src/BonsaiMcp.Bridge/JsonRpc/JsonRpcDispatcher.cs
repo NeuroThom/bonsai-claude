@@ -1,23 +1,24 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace BonsaiMcp.Cli.JsonRpc;
+namespace BonsaiMcp.Bridge.JsonRpc;
 
 /// <summary>A JSON-RPC method handler: params in, result node out (null for an empty result).</summary>
-delegate Task<JsonNode?> JsonRpcHandler(JsonElement? parameters, CancellationToken cancellationToken);
+public delegate Task<JsonNode?> JsonRpcHandler(JsonElement? parameters, CancellationToken cancellationToken);
 
 /// <summary>
 /// Routes JSON-RPC 2.0 messages to named handlers. Requests get a response string; notifications and
 /// unknown notification methods get null. Any fault becomes an error response, never an exception,
 /// so one bad message cannot take the serving loop down.
 /// </summary>
-sealed class JsonRpcDispatcher
+public sealed class JsonRpcDispatcher
 {
     readonly Dictionary<string, JsonRpcHandler> handlers = [];
 
     /// <summary>Called with a line for the server log; wire to stderr, never stdout.</summary>
     public Action<string>? Log { get; set; }
 
+    /// <summary>Maps a method name to its handler, replacing any earlier mapping.</summary>
     public void Map(string method, JsonRpcHandler handler) => handlers[method] = handler;
 
     /// <summary>Handles one raw message and returns the response JSON, or null when none is due.</summary>

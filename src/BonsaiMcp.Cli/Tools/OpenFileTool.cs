@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using BonsaiMcp.Cli.Mcp;
+using BonsaiMcp.Bridge.Mcp;
 using BonsaiMcp.Editors;
 using BonsaiMcp.Project;
 

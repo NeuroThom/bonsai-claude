@@ -1,3 +1,5 @@
+using BonsaiMcp.Bridge.Ide;
+
 namespace BonsaiMcp.Cli.Hosting;
 
 /// <summary>
@@ -34,14 +36,5 @@ sealed class Settings
         return new Settings { Port = port };
     }
 
-    static string DefaultLockDirectory()
-    {
-        var configDir = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-        if (string.IsNullOrEmpty(configDir))
-        {
-            configDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
-        }
-
-        return Path.Combine(configDir, "ide");
-    }
+    static string DefaultLockDirectory() => IdeLockFile.DefaultDirectory();
 }

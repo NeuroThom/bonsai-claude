@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
-using BonsaiMcp.Cli.JsonRpc;
+using BonsaiMcp.Bridge.Ide;
+using BonsaiMcp.Bridge.JsonRpc;
+using BonsaiMcp.Bridge.Mcp;
 using BonsaiMcp.Editors;
 
 namespace BonsaiMcp.Cli.Ide;
@@ -20,7 +22,7 @@ sealed class IdeNotifier : IDisposable
 
     readonly EditorMonitor monitor;
     readonly IdeWebSocketHost host;
-    readonly Mcp.McpServerCore server;
+    readonly McpServerCore server;
     readonly Func<EditorInfo?> activeEditor;
     readonly CancellationTokenSource cancellation = new();
     readonly object gate = new();
@@ -29,7 +31,7 @@ sealed class IdeNotifier : IDisposable
     public IdeNotifier(
         EditorMonitor monitor,
         IdeWebSocketHost host,
-        Mcp.McpServerCore server,
+        McpServerCore server,
         TimeSpan? refreshInterval = null,
         Func<EditorInfo?>? activeEditor = null)
     {
@@ -78,7 +80,7 @@ sealed class IdeNotifier : IDisposable
 
         if (path != null)
         {
-            _ = host.BroadcastAsync(SelectionChanged(path));
+            _ = host.BroadcastAsync(SelectionChanged(path), initializedOnly: true);
         }
     }
 
@@ -91,9 +93,9 @@ sealed class IdeNotifier : IDisposable
             while (await timer.WaitForNextTickAsync(cancellation.Token))
             {
                 var path = activeEditor()?.FilePath;
-                if (path != null && host.ClientCount > 0)
+                if (path != null && host.InitializedClientCount > 0)
                 {
-                    await host.BroadcastAsync(SelectionChanged(path));
+                    await host.BroadcastAsync(SelectionChanged(path), initializedOnly: true);
                 }
             }
         }
