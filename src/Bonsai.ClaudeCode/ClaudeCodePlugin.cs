@@ -24,9 +24,14 @@ namespace Bonsai.ClaudeCode
     {
         const string ToolWindowTitle = "Claude Code";
 
+        // Services added to the editor after the plugin extension point are held as delegates
+        // and disposables, never as fields of their own types, so this class still loads on
+        // editors that predate them.
         Form editorForm;
-        IEditorThemeService themeService;
-        IEditorToolWindowService toolWindowService;
+        Action<string, Control> showToolWindow;
+        Action<Control> hideToolWindow;
+        IDisposable themeTracker;
+        bool darkTheme = true;
         EditorIdeBridge ideBridge;
         IDisposable selectionTracker;
         ToolStripSeparator menuSeparator;
@@ -48,8 +53,28 @@ namespace Bonsai.ClaudeCode
                 return;
             }
 
-            themeService = provider.GetService(typeof(IEditorThemeService)) as IEditorThemeService;
-            toolWindowService = provider.GetService(typeof(IEditorToolWindowService)) as IEditorToolWindowService;
+            try
+            {
+                themeTracker = CreateThemeTracker(provider, OnThemeChanged);
+            }
+            catch (TypeLoadException ex)
+            {
+                // Editors built before the theme service existed cannot resolve it; the panel
+                // then keeps the dark terminal theme.
+                Trace.TraceWarning("{0}", ex.Message);
+            }
+
+            try
+            {
+                InitializeToolWindowService(provider);
+            }
+            catch (TypeLoadException ex)
+            {
+                // Editors built before the tool window service existed cannot resolve it; the
+                // panel then opens in a floating window.
+                Trace.TraceWarning("{0}", ex.Message);
+            }
+
             try
             {
                 ideBridge = new EditorIdeBridge(editorForm);
@@ -101,6 +126,37 @@ namespace Bonsai.ClaudeCode
             return new WorkflowSelectionTracker(selectionService, provider, ideBridge.UpdateSelection);
         }
 
+        // Kept out of line for the same reason as CreateSelectionTracker.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static IDisposable CreateThemeTracker(IServiceProvider provider, Action<bool> themeChanged)
+        {
+            var themeService = provider.GetService(typeof(IEditorThemeService)) as IEditorThemeService;
+            if (themeService == null)
+            {
+                return null;
+            }
+
+            return new EditorThemeTracker(themeService, themeChanged);
+        }
+
+        // Kept out of line for the same reason as CreateSelectionTracker.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void InitializeToolWindowService(IServiceProvider provider)
+        {
+            var toolWindowService = provider.GetService(typeof(IEditorToolWindowService)) as IEditorToolWindowService;
+            if (toolWindowService != null)
+            {
+                showToolWindow = toolWindowService.ShowToolWindow;
+                hideToolWindow = toolWindowService.HideToolWindow;
+            }
+        }
+
+        void OnThemeChanged(bool dark)
+        {
+            darkTheme = dark;
+            view?.ApplyTheme(dark);
+        }
+
         static ToolStripMenuItem FindToolsMenu(Form form)
         {
             var menuStrip = form.MainMenuStrip;
@@ -117,9 +173,9 @@ namespace Bonsai.ClaudeCode
         {
             get
             {
-                if (view == null) return false;
-                if (floatingForm != null) return floatingForm.Visible;
-                return view.Parent != null;
+                // A docked view stays inside its tool window while hidden, or behind another
+                // tab, so only its effective visibility tells whether the user can see it.
+                return view != null && view.Visible;
             }
         }
 
@@ -136,7 +192,8 @@ namespace Bonsai.ClaudeCode
         {
             if (view == null)
             {
-                view = new ClaudeCodeView(themeService, ideBridge?.Port);
+                view = new ClaudeCodeView(ideBridge?.Port);
+                view.ApplyTheme(darkTheme);
             }
 
             if (!view.IsSessionActive)
@@ -144,9 +201,9 @@ namespace Bonsai.ClaudeCode
                 view.StartSession();
             }
 
-            if (toolWindowService != null)
+            if (showToolWindow != null)
             {
-                toolWindowService.ShowToolWindow(ToolWindowTitle, view);
+                showToolWindow(ToolWindowTitle, view);
             }
             else ShowFloatingForm();
 
@@ -159,7 +216,7 @@ namespace Bonsai.ClaudeCode
             {
                 floatingForm.Hide();
             }
-            else toolWindowService.HideToolWindow(view);
+            else hideToolWindow(view);
         }
 
         /// <summary>
@@ -210,6 +267,8 @@ namespace Bonsai.ClaudeCode
             view = null;
             claudeMenuItem?.Dispose();
             menuSeparator?.Dispose();
+            themeTracker?.Dispose();
+            themeTracker = null;
             selectionTracker?.Dispose();
             selectionTracker = null;
             ideBridge?.Dispose();

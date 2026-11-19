@@ -1,6 +1,6 @@
 # Editor Plugins
 
-An editor plugin is a class in a package assembly which the workflow editor creates when it starts. Plugins extend the editor itself rather than a single node: they can add commands to the editor menus, open their own windows or a panel docked in the editor, and respond to changes in the editor state. A plugin lives for as long as the editor window, independently of which nodes the workflow contains.
+An editor plugin is a class in a package assembly which the workflow editor creates when it starts. Plugins extend the editor itself rather than a single node: they can add commands to the editor menus, open their own windows or dockable tool windows in the editor, and respond to changes in the editor state. A plugin lives for as long as the editor window, independently of which nodes the workflow contains.
 
 Editor plugins are discovered in the same way as type visualizers: an assembly level attribute declares the plugin type, and the editor finds the attribute by inspecting the assemblies of the current package configuration. To share a plugin across projects, include it in a package as described in [Create a Package](https://bonsai-rx.org/docs/articles/create-package.html).
 
@@ -30,9 +30,9 @@ The attribute can be applied more than once to declare several plugins in the sa
 
 The editor manages each plugin through the following steps:
 
-1. **Discovery.** After the editor has opened the initial workflow, it inspects every assembly in the package configuration for `EditorPluginAttribute` declarations. Discovery uses metadata-only reflection, so no plugin code runs at this stage.
-2. **Creation.** For each declaration, the editor resolves the plugin type and creates an instance with its parameterless constructor.
-3. **Initialization.** The editor calls `Initialize` once, on the UI thread, passing a service provider for the editor (see [Editor services](#editor-services)). Use `Initialize` to add menu commands, subscribe to events and create any windows the plugin needs.
+1. **Discovery.** After the editor has loaded the toolbox, the type visualizers and the initial workflow, it inspects every assembly in the package configuration for `EditorPluginAttribute` declarations. Discovery runs on a background thread and uses metadata-only reflection, so no plugin code runs at this stage.
+2. **Creation.** For each declaration, the editor resolves the plugin type, checks that it implements `IEditorPlugin`, and creates an instance with its parameterless constructor.
+3. **Initialization.** The editor calls `Initialize` once, on the UI thread, passing a service provider for the editor (see [Editor services](#editor-services)). Use `Initialize` to add menu commands, subscribe to events and create any windows the plugin needs. When the editor is started with the `--start` command line option, every plugin is initialized before the workflow starts, so plugins observe the `WorkflowStarted` event of that first run.
 4. **Disposal.** When the editor window closes, the editor calls `Dispose` on every initialized plugin, in the reverse order of initialization. Use `Dispose` to remove anything the plugin added to the editor, unsubscribe from events and close the plugin's windows.
 
 The editor window also closes, and its plugins are disposed, when the editor reloads itself. This happens when you select `Reload Extensions`, open the package manager or the gallery, or open a workflow from a different directory. The new editor window then discovers and initializes the plugins again, so a plugin should not assume it is initialized only once per Bonsai session.
@@ -41,7 +41,7 @@ Plugins are loaded only by the workflow editor. Running a workflow without the e
 
 ### Error handling
 
-A failing plugin never prevents the editor from starting. If the plugin type cannot be resolved, or if its constructor or `Initialize` method throws an exception, the error is written to the trace output and the plugin is discarded. A plugin whose `Initialize` method throws is disposed immediately. Exceptions thrown by `Dispose` are also written to the trace output and do not affect other plugins.
+A failing plugin never prevents the editor from starting. If the plugin type cannot be resolved or does not implement `IEditorPlugin`, or if its constructor or `Initialize` method throws an exception, the error is written to the trace output and the plugin is discarded. A plugin whose `Initialize` method throws is disposed immediately. Exceptions thrown by `Dispose` are also written to the trace output and do not affect other plugins.
 
 > [!NOTE]
 > To see these errors, attach a debugger to the editor process and check its output window, or use a trace listener such as [DebugView](https://learn.microsoft.com/sysinternals/downloads/debugview).
@@ -59,7 +59,7 @@ The `provider` argument of `Initialize` is the editor's service provider. Reques
 | `Bonsai.Design.IWorkflowEditorState` | Whether the workflow is running, with `WorkflowStarted` and `WorkflowStopped` events. |
 | `System.Windows.Forms.Design.IUIService` | Standard dialogs and error messages owned by the editor window. |
 | `Bonsai.Design.IEditorThemeService` | The active editor color theme, `Light` or `Dark`, with a `ThemeChanged` event raised when you switch themes. |
-| `Bonsai.Design.IEditorToolWindowService` | A panel docked to the right of the workflow, with a caption and a close button, where `ShowToolWindow` hosts a plugin control and `HideToolWindow` removes it. |
+| `Bonsai.Design.IEditorToolWindowService` | Dockable tool windows for plugin controls, alongside the editor's own `Find Results` and `Watch` windows. `ShowToolWindow` shows a control in its tool window and `HideToolWindow` hides it. |
 | `Bonsai.Design.IWorkflowSelectionService` | The node selection, read only: the path of the selected view in `SelectedWorkflowPath`, the paths of the selected nodes in `SelectedNodePaths`, their expression builders from `GetSelectedBuilders`, and a `SelectionChanged` event. |
 
 > [!WARNING]
@@ -67,9 +67,11 @@ The `provider` argument of `Initialize` is the editor's service provider. Reques
 
 The editor also uses internal services, such as its selection model and its theme renderer. These types are not public, so they are not available to plugins; use `IWorkflowSelectionService` to follow the selection and `IEditorThemeService` to follow the editor theme.
 
-The tool window panel hosts one control at a time. Showing another control replaces the current one, and neither hiding nor replacing a control disposes it, so the plugin keeps ownership of its controls and disposes them in its own `Dispose` method. Each `IEditorThemeService.ThemeChanged` subscription should also be removed there. Editors built before these services were added return `null` for them, so check the result of `GetService` and fall back, for example to a window owned by the editor.
+The first time `ShowToolWindow` shows a control, the editor creates a tool window for it, with the title as its caption, docked on the right of the workflow. From there you can drag the tool window to another side, float it in its own window, auto hide it, or group it in tabs with other tool windows, exactly like the `Find Results` and `Watch` windows. Showing the same control again activates its tool window where you left it. The close button in the caption hides the tool window, the same as `HideToolWindow`. Neither hiding nor closing disposes the control, so the plugin keeps ownership of its controls and disposes them in its own `Dispose` method; disposing a control removes its tool window. To check whether the user can currently see a control, read its `Visible` property, which is `false` while the tool window is hidden or behind another tab. Each `IEditorThemeService.ThemeChanged` subscription should also be removed in `Dispose`. Editors built before these services were added return `null` for them, so check the result of `GetService` and fall back, for example to a window owned by the editor.
 
-A plugin compiled against a newer `Bonsai.Design` than the editor provides fails to load a missing service type as soon as the runtime compiles a method that refers to it. Keep such references in a separate method marked with `[MethodImpl(MethodImplOptions.NoInlining)]`, and catch `TypeLoadException` where you call it.
+Opening another workflow applies the editor layout saved with that workflow, if there is one. A plugin tool window that the saved layout does not include is hidden, and showing its control again docks it on the right; one the layout does include, because it was open when the workflow was saved, returns to its saved position.
+
+A plugin compiled against a newer `Bonsai.Design` than the editor provides fails to load a missing service type as soon as the runtime compiles a method that refers to it, including a method that reads a field declared with that type. Keep such references in a separate method marked with `[MethodImpl(MethodImplOptions.NoInlining)]`, catch `TypeLoadException` where you call it, and keep what that method returns in fields of types the older editor has, such as delegates or `IDisposable`.
 
 ### Following the selection
 

@@ -4,7 +4,6 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 using Bonsai.ClaudeCode.Terminal;
-using Bonsai.Design;
 
 namespace Bonsai.ClaudeCode
 {
@@ -21,29 +20,27 @@ namespace Bonsai.ClaudeCode
         {
             "CLAUDECODE",
             "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_CHILD_SESSION",
             "CLAUDE_CODE_MESSAGING_SOCKET",
+            "CLAUDE_CODE_MESSAGING_TOKEN",
             "CLAUDE_CODE_ENTRYPOINT"
         };
 
-        readonly IEditorThemeService themeService;
         readonly int? bridgePort;
         readonly TerminalControl terminal;
         readonly Label messageLabel;
         bool sessionActive;
 
         /// <summary>
-        /// Initializes a new instance of the <see cref="ClaudeCodeView"/> class.
+        /// Initializes a new instance of the <see cref="ClaudeCodeView"/> class, using the dark
+        /// theme until <see cref="ApplyTheme"/> is called.
         /// </summary>
-        /// <param name="themeService">
-        /// The editor theme service, or <see langword="null"/> to always use the dark theme.
-        /// </param>
         /// <param name="bridgePort">
         /// The port of the IDE bridge hosted by the editor, or <see langword="null"/> if the
         /// bridge is not running.
         /// </param>
-        public ClaudeCodeView(IEditorThemeService themeService, int? bridgePort)
+        public ClaudeCodeView(int? bridgePort)
         {
-            this.themeService = themeService;
             this.bridgePort = bridgePort;
             terminal = new TerminalControl();
             terminal.Dock = DockStyle.Fill;
@@ -55,11 +52,7 @@ namespace Bonsai.ClaudeCode
             messageLabel.Visible = false;
             Controls.Add(terminal);
             Controls.Add(messageLabel);
-            ApplyTheme();
-            if (themeService != null)
-            {
-                themeService.ThemeChanged += themeService_ThemeChanged;
-            }
+            ApplyTheme(darkTheme: true);
         }
 
         /// <summary>
@@ -97,7 +90,7 @@ namespace Bonsai.ClaudeCode
 
             // A session inheriting these from a Claude Code session that started the editor
             // believes it is a nested child session and, among other things, turns transcript
-            // saving off, so they are removed.
+            // saving off (the CLAUDE_CODE_CHILD_SESSION marker), so they are removed.
             foreach (var variable in InheritedSessionVariables)
             {
                 environment[variable] = null;
@@ -117,10 +110,16 @@ namespace Bonsai.ClaudeCode
             terminal.FocusTerminal();
         }
 
-        void ApplyTheme()
+        /// <summary>
+        /// Applies the dark or light terminal theme to match the editor color theme.
+        /// </summary>
+        /// <param name="darkTheme">
+        /// <see langword="true"/> to apply the dark theme; <see langword="false"/> to apply the
+        /// light theme.
+        /// </param>
+        public void ApplyTheme(bool darkTheme)
         {
-            var dark = themeService == null || themeService.ActiveTheme == EditorColorTheme.Dark;
-            var theme = dark ? TerminalTheme.Dark : TerminalTheme.Light;
+            var theme = darkTheme ? TerminalTheme.Dark : TerminalTheme.Light;
             terminal.ApplyTheme(theme);
             BackColor = Color.FromArgb(byte.MaxValue, theme.Background);
             ForeColor = Color.FromArgb(byte.MaxValue, theme.Foreground);
@@ -128,25 +127,9 @@ namespace Bonsai.ClaudeCode
             messageLabel.ForeColor = ForeColor;
         }
 
-        void themeService_ThemeChanged(object sender, EventArgs e)
-        {
-            ApplyTheme();
-        }
-
         void terminal_Exited(object sender, EventArgs e)
         {
             sessionActive = false;
-        }
-
-        /// <inheritdoc/>
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && themeService != null)
-            {
-                themeService.ThemeChanged -= themeService_ThemeChanged;
-            }
-
-            base.Dispose(disposing);
         }
     }
 }

@@ -1,6 +1,6 @@
 # Claude Code Plugin
 
-The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, which opens a Claude Code session in a panel docked to the right of the workflow. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process.
+The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, which opens a Claude Code session in an editor tool window, docked to the right of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process.
 
 > [!WARNING]
 > The plugin requires an editor built from the `editor-extensions` branch of the [NeuroThom/bonsai](https://github.com/NeuroThom/bonsai/tree/editor-extensions) fork, which adds the [editor plugin](editor-plugins.md) extension point and the services the panel uses. Released versions of Bonsai do not load it.
@@ -50,21 +50,21 @@ The plugin is not yet distributed as a package. Build it from source and copy it
 
 ## Using the plugin
 
-Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens on the right of the editor and starts `claude --ide` in the folder of the open workflow. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
+Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens on the right of the workflow and starts `claude --ide` in the folder of the open workflow. The panel is a tool window like `Find Results` and `Watch`: drag its caption to dock it on another side or to float it in its own window, for example on a second monitor, use the pin button in its caption to auto hide it, or drop it onto another tool window to group them in tabs. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
 
 The session connects to the editor automatically. The input line then shows the active workflow, for example `In ticker.bonsai`, and the path of that workflow is attached to every prompt. You can refer to "this workflow" or "the open workflow" without naming the file. When you open another workflow, the context follows it.
 
 ### Selecting nodes
 
-Select one or more nodes in the editor, and the workflow XML of those nodes is attached to your next prompt, the way selected text is in VS Code. The input line shows the number of lines of that XML instead of the file name, for example `24 lines selected` for three connected nodes. You can then ask about "the selected nodes" or "this part of the workflow", or ask Claude Code to change them.
+Select one or more nodes in the editor, and the workflow XML of those nodes is attached to your next prompt, the way selected text is in VS Code. The input line shows the number of lines of that XML instead of the file name, for example `19 lines selected` for a `Timer` connected to a `PublishSubject`. You can then ask about "the selected nodes" or "this part of the workflow", or ask Claude Code to change them.
 
-The XML holds the same content as the editor's `Copy` command: a `WorkflowBuilder` element with the selected nodes, their property values, and the edges between selected nodes. Edges to nodes outside the selection are left out. Selecting a group node includes its whole nested workflow.
+Claude Code describes any selection as a range of lines in the file, which this XML is not. The XML therefore opens with a one-line comment saying what it is: how many nodes are selected, in which workflow file, and their node paths in the editor, for example `0, 2, 4.1`, where `4.1` is the second node inside the group at index 4. The rest holds the same content as the editor's `Copy` command: a `WorkflowBuilder` element with the selected nodes, their property values, and the edges between selected nodes. Edges to nodes outside the selection are left out. Selecting a group node includes its whole nested workflow.
 
-The context is updated when the selection has settled for about 300 milliseconds, and again after each edit, so it reflects property values you change while the nodes stay selected. Clicking an empty area of the workflow clears the selection, and the context returns to the workflow file. Large selections are cut at a node boundary at 16 KB, and an XML comment at the end of the text says how many of the selected nodes are shown.
+The context is updated when the selection has settled for about 300 milliseconds, and again after each edit, so it reflects property values you change while the nodes stay selected. Clicking an empty area of the workflow clears the selection, and the context returns to the workflow file. Large selections are cut at a node boundary so the text, comment included, stays within 16 KB, and an XML comment at the end of the text says how many of the selected nodes are shown.
 
 Claude Code can also read the selection with the `getCurrentSelection` and `getLatestSelection` IDE tools, which return the same XML.
 
-The panel follows the editor theme. Selecting `Tools` > `Dark Theme` switches both the panel caption and the terminal colors.
+The panel follows the editor theme. Selecting `Tools` > `Dark Theme` switches both the tool window caption and the terminal colors.
 
 If the `bonsai` tool server is registered, the session can also call the Bonsai tools:
 
@@ -76,21 +76,21 @@ If the `bonsai` tool server is registered, the session can also call the Bonsai 
 
 For example, you can ask the session to explain what the open workflow does, to list the installed operators that read from a camera, or to show the properties of an operator. See [bonsai-mcp](bonsai-mcp.md#tools) for the arguments of each tool.
 
-Selecting the `Claude Code` command while the panel is showing hides it, and selecting it again shows it; the close button in the panel caption also hides it. Hiding the panel keeps the session running. If the session has ended, for example after `/exit`, showing the panel starts a new one. The session ends when the editor closes, and when the editor reloads, for example after `Reload Extensions` or after opening a workflow in a different folder.
+Selecting the `Claude Code` command while the panel is showing hides it, and selecting it again shows it where you left it; the close button in the panel caption also hides it. If the panel is behind another tab, the command brings it to the front instead. Hiding the panel keeps the session running. If the session has ended, for example after `/exit`, showing the panel starts a new one. The session ends when the editor closes, and when the editor reloads, for example after `Reload Extensions` or after opening a workflow in a different folder.
 
 ### How the session connects
 
 When the editor starts, the plugin starts an IDE bridge inside the editor process. The bridge listens on a free loopback port and writes a lock file named after that port in the `ide` folder of the Claude Code configuration directory (`%USERPROFILE%\.claude\ide`). The lock file announces an IDE named `Bonsai`, with the folder of the open workflow and the enclosing git repository, if any, as workspace folders. The lock file is deleted when the editor closes.
 
-The panel starts Claude Code with `CLAUDE_CODE_SSE_PORT` set to the port of the bridge and `ENABLE_IDE_INTEGRATION` set to `true`, so the session connects to this editor even when Bonsai was started from a VS Code terminal. The panel also removes the session variables a Claude Code session passes on to the processes it starts, such as `CLAUDECODE` and `CLAUDE_CODE_SESSION_ID`, so the embedded session always runs as a session of its own. A Claude Code session started outside the editor, in the workflow folder, can also connect to the bridge with `/ide`.
+The panel starts Claude Code with `CLAUDE_CODE_SSE_PORT` set to the port of the bridge and `ENABLE_IDE_INTEGRATION` set to `true`, so the session connects to this editor even when Bonsai was started from a VS Code terminal. The panel also removes the session variables a Claude Code session passes on to the processes it starts, such as `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_CHILD_SESSION`, so the embedded session always runs as a session of its own and saves its transcript for `--resume`. A Claude Code session started outside the editor, in the workflow folder, can also connect to the bridge with `/ide`.
 
 ## Limitations
 
 - The selection is shared only from editors built with the workflow selection service. With an older build of the fork, the context names the active workflow file only.
 - Nodes selected in an untitled workflow are not shared, because the context needs a workflow file.
-- The panel is always docked on the right of the editor. It cannot be moved to another side or undocked into its own window.
+- Opening a workflow whose saved editor layout does not include the panel hides the panel. Select `Tools` > `Claude Code` to show it again; the session keeps running.
 - Changes Claude Code makes to the workflow file are not reloaded into the editor automatically. Reopen the workflow to see them.
-- Editors without the tool window service show the session in a separate window owned by the editor instead of a docked panel.
+- Editors without the tool window service show the session in a separate window owned by the editor instead of a docked panel, and editors without the theme service always use the dark terminal colors.
 
 ## Roadmap
 
