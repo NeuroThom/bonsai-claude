@@ -171,6 +171,47 @@ public class WorkflowOutlineTests
         Assert.Contains("Bonsai.Harp:Device.bonsai  (embedded, not expanded)", outline);
     }
 
+    /// <summary>
+    /// Two levels of include, where the middle file sits in a subfolder and names its leaf by a bare
+    /// file name. A decoy leaf sits beside the middle file, so resolving against the file holding the
+    /// include would expand the wrong workflow. Bonsai resolves against the top level workflow's
+    /// folder at every depth, and so must the outline.
+    /// </summary>
+    [Fact]
+    public void NestedIncludeResolvesAgainstTheTopLevelWorkflowFolder()
+    {
+        var document = WorkflowDocument.Load(Fixture(Path.Combine("nested", "top.bonsai")));
+        var outline = WorkflowOutline.Write(document);
+        Assert.Contains(@"0 IncludeWorkflow inner\mid.bonsai  -> inner\mid.bonsai", outline);
+        Assert.Contains("rx:PublishSubject \"MidMarker\"", outline);
+        Assert.Contains("1 IncludeWorkflow leaf.bonsai  -> leaf.bonsai", outline);
+        Assert.Contains("rx:PublishSubject \"LeafBesideTop\"", outline);
+        Assert.DoesNotContain("LeafBesideMid", outline);
+    }
+
+    /// <summary>
+    /// The outline follows Bonsai, which has no search path: a file that exists only in the
+    /// Extensions folder is not found when the include names it without that folder.
+    /// </summary>
+    [Fact]
+    public void IncludeNotBesideTheTopLevelWorkflowIsNotFound()
+    {
+        const string xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://bonsai-rx.org/2018/workflow">
+              <Workflow>
+                <Nodes>
+                  <Expression xsi:type="IncludeWorkflow" Path="Cycle.bonsai" />
+                </Nodes>
+                <Edges />
+              </Workflow>
+            </WorkflowBuilder>
+            """;
+        Assert.True(File.Exists(Fixture(Path.Combine("Extensions", "Cycle.bonsai"))));
+        var outline = WorkflowOutline.Write(WorkflowDocument.Parse(xml, Fixture("probe.bonsai")));
+        Assert.Contains("IncludeWorkflow Cycle.bonsai  (not found)", outline);
+    }
+
     [Fact]
     public void ResolveIncludesFalseDoesNotTouchDisk()
     {

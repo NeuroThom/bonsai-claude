@@ -191,8 +191,7 @@ sealed class BonsaiTools
         }
 
         var document = WorkflowDocument.Load(path);
-        var resolver = new IncludeResolver(ProjectLocator.FindProjectRoot(path));
-        var outline = WorkflowOutline.Write(document, options, resolver);
+        var outline = WorkflowOutline.Write(document, options);
         var provenance = live.DiskProvenance(path);
         return provenance == null ? outline : provenance + Environment.NewLine + outline;
     }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.0"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core"
+                 xmlns="https://bonsai-rx.org/2018/workflow">
+  <Description>Includes a bare leaf name from a subfolder, which Bonsai resolves against the top level folder.</Description>
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="rx:PublishSubject">
+        <Name>MidMarker</Name>
+      </Expression>
+      <Expression xsi:type="IncludeWorkflow" Path="leaf.bonsai" />
+    </Nodes>
+    <Edges />
+  </Workflow>
+</WorkflowBuilder>

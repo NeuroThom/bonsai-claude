@@ -342,8 +342,7 @@ sealed class LiveWorkflowTools
                 + $"not be read: {ex.Message}");
         }
 
-        var resolver = new IncludeResolver(filePath.Length > 0 ? ProjectLocator.FindProjectRoot(filePath) : null);
-        return WorkflowOutline.Write(document, options, resolver);
+        return WorkflowOutline.Write(document, options);
     }
 
     static JsonArray ReadEdits(JsonElement? args)
