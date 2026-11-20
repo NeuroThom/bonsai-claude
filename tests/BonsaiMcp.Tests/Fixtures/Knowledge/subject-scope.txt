@@ -1,0 +1,21 @@
+bonsai knowledge: 5 of 11 entries matching "subject scope", best first. Narrow the query or raise limit for the rest.
+
+INC4 [includes, subjects, scope]
+Includes do not scope subjects. Two instances of an include that declares a subject collide with "A variable with the specified name 'X' already exists", and an include can see its includer's subjects. Wrap a reusable include's body in Defer so each invocation gets its own copy.
+source: IncludeContext.cs; BuildContext.cs:50-99
+
+RT1 [subjects, scope, errors]
+GroupWorkflow and IncludeWorkflow do not scope subjects, while Defer, SelectMany, CreateObservable and every other nested workflow builder do. A name declared in a group or an include lands in the parent scope, and a duplicate throws "A variable with the specified name 'X' already exists". Lookup walks outward, so an inner scope sees outer subjects but not the reverse, which means wrapping setup in Defer hides its subjects from everything else.
+source: BuildContext.cs:50-99, WorkflowExpressionBuilder.cs:149, GroupContext.cs:33-41; subjects docs; issue #1758
+
+RT4 [subjects, timing]
+Subject semantics differ and the choice is load bearing. PublishSubject drops values for late subscribers. BehaviorSubject is a ReplaySubject(1) with no seed that ignores source completion, so a headless run routed through one never completes. AsyncSubject emits only when its source completes, so put Take(1) upstream. ResourceSubject needs IDisposable values and disposes them at scope end. MulticastSubject forwards OnCompleted, so a command subject written from a short lived scope must be a BehaviorSubject.
+source: bonsai-rx.org subjects docs
+
+HARP11 [harp, subjects]
+The wiring pattern for a Harp device is a PublishSubject on the Device output and a BehaviorSubject on the Device input, because a BehaviorSubject ignores OnCompleted from transient command sources and so keeps the port open. Commands go in through MulticastSubject.
+source: bonsai-rx.org Bonsai.Harp operators article
+
+RT2 [subjects, errors]
+SubscribeSubject and MulticastSubject resolve by name at build time. A missing name throws "The specified variable 'X' was not found in the current build context", a type mismatch throws, and an empty name builds silently to nothing. The file loads in all three cases, so build it.
+source: SubscribeSubject.cs:45-73, BuildContext.cs:62-72

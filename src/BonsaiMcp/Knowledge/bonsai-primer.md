@@ -1,0 +1,32 @@
+Bonsai primer. These apply to every Bonsai task. Call getBonsaiKnowledge with a query for anything
+more specific: roughly 90 verified entries cover XML, includes, subjects, mappings, sinks, script
+extensions, packages, the editor and Harp.
+
+The file. A workflow is XML: a root <WorkflowBuilder Version="..."
+xmlns="https://bonsai-rx.org/2018/workflow"> holding <Workflow><Nodes>...</Nodes>
+<Edges>...</Edges></Workflow>. Nodes sit in insertion order and <Edge From="0" To="1"
+Label="Source1" /> indexes them zero based, so inserting or removing a node shifts every later index
+and every edge that names one.
+
+Addressing. A node is its zero based index, and a node inside a nested workflow is the dotted path of
+indices, for example 2.1.0. The outline, the editor and editWorkflow all use that address.
+
+Namespaces. A type binds through its xsi:type prefix, mapped on the root to
+clr-namespace:<Namespace>;assembly=<Assembly>. The prefix is only a label, the URI is what binds, and
+a missing declaration gives a silent placeholder node rather than an error. Call getOperator for the
+exact declaration and XML. A [Combinator] class is written <Expression xsi:type="Combinator">
+<Combinator xsi:type="rx:Timer" />; an ExpressionBuilder subclass is the Expression element itself.
+
+Script extensions. Extensions/*.cs compile with a C# 5 compiler in every release up to 2.9.3: no
+string interpolation, no ?., no nameof, no out var, no expression bodied members, no pattern
+matching. Errors go to stderr only and the node becomes a placeholder.
+
+Includes. IncludeWorkflow paths resolve against the top level workflow's folder at every depth, with
+no search path. Never open an included file on its own to check it.
+
+Scope. GroupWorkflow and IncludeWorkflow do not scope subjects. Defer, SelectMany and
+CreateObservable do.
+
+Opening is not passing. Unknown property elements are ignored silently and unresolvable types become
+placeholders, so a file that loads can still be wrong: build it. Values are invariant culture,
+TimeSpans are XSD durations such as PT1S, and XML comments do not survive a save.

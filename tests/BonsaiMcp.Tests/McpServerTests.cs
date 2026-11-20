@@ -104,7 +104,7 @@ public class McpServerTests
         var tools = responses[1].GetProperty("result").GetProperty("tools");
         var names = tools.EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
         Assert.Equal(
-            new[] { "getOpenWorkflows", "getWorkflow", "editWorkflow", "getOperatorCatalogue", "getOperator", "openFile" },
+            new[] { "getBonsaiKnowledge", "getOpenWorkflows", "getWorkflow", "editWorkflow", "getOperatorCatalogue", "getOperator", "openFile" },
             names);
         foreach (var tool in tools.EnumerateArray())
         {
@@ -227,5 +227,25 @@ public class McpServerTests
         });
         var responses = await RunSessionAsync([], Initialize, Initialized, call);
         Assert.Contains("Bonsai.config", ToolError(responses[1]));
+    }
+
+    /// <summary>
+    /// The knowledge tool needs no editor, no project and no arguments, which is what makes it safe
+    /// to reach for first. Over the wire it answers from the assembly alone.
+    /// </summary>
+    [Fact]
+    public async Task KnowledgeAnswersOverTheWireWithNoArguments()
+    {
+        var responses = await RunSessionAsync([], Initialize, Initialized,
+            """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getBonsaiKnowledge","arguments":{}}}""",
+            """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"getBonsaiKnowledge","arguments":{"query":"subject scope","limit":2}}}""");
+        var primer = ToolText(responses[1]);
+        Assert.StartsWith("Bonsai primer.", primer);
+        Assert.Contains("topics: ", primer);
+
+        var query = ToolText(responses[2]);
+        Assert.Contains("RT1 [subjects, scope, errors]", query);
+        Assert.Contains("source: ", query);
+        Assert.Equal(2, query.Split("\nsource: ").Length - 1);
     }
 }

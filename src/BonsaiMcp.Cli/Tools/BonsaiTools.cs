@@ -10,10 +10,10 @@ using BonsaiMcp.Workflow;
 namespace BonsaiMcp.Cli.Tools;
 
 /// <summary>
-/// The Bonsai MCP tools: open workflows, workflow outline, operator catalogue, operator detail and the
-/// live edit. Defaults resolve against the active editor so "the workflow" and "this project" need no
-/// arguments when one editor is in front, and a workflow an editor has open is read from that editor
-/// rather than from disk.
+/// The Bonsai MCP tools: the knowledge base, open workflows, workflow outline, operator catalogue,
+/// operator detail and the live edit. Defaults resolve against the active editor so "the workflow"
+/// and "this project" need no arguments when one editor is in front, and a workflow an editor has
+/// open is read from that editor rather than from disk.
 /// </summary>
 sealed class BonsaiTools
 {
@@ -38,6 +38,7 @@ sealed class BonsaiTools
 
     public IEnumerable<ToolDefinition> CreateAll()
     {
+        yield return KnowledgeTool.Create();
         yield return new ToolDefinition
         {
             Name = "getOpenWorkflows",

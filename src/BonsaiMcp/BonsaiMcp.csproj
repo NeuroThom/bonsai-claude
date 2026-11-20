@@ -9,6 +9,12 @@
     <PackageReference Include="System.Reflection.MetadataLoadContext" Version="10.0.12" />
   </ItemGroup>
 
+  <!-- The knowledge base ships inside the assembly, so the tool works wherever bonsai-mcp is installed. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Knowledge\bonsai-knowledge.md" LogicalName="BonsaiMcp.Knowledge.bonsai-knowledge.md" />
+    <EmbeddedResource Include="Knowledge\bonsai-primer.md" LogicalName="BonsaiMcp.Knowledge.bonsai-primer.md" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="BonsaiMcp.Tests" />
   </ItemGroup>

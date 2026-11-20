@@ -1,0 +1,735 @@
+# Bonsai knowledge base
+
+Verified Bonsai behaviour, served by the getBonsaiKnowledge tool. Every entry traces to Bonsai
+source, the official documentation, a release note, a tracked issue or a device specification, and
+the source line says which.
+
+How to add an entry. Copy the shape below. Ids are stable and never reused, so a new fact in an
+existing area takes the next free number. Tags are lowercase words someone might actually type, three
+to six of them, reused from the tags already in this file wherever one fits. The body is two or three
+plain sentences: what is true, what goes wrong if you ignore it, what to do instead. The source line
+is required. No citation, no entry.
+
+    ## AREA9
+    tags: first, second, third
+    Two or three sentences.
+    source: where this was verified
+
+Format rules for the parser: an entry starts with `## ` at the start of a line, the next line starts
+with `tags:`, the last line of the entry starts with `source:`, and everything between them is the
+body. Blank lines separate entries. Anything before the first `## ` is this preamble and is ignored.
+No em dashes, no en dashes, and no hyphen used as sentence punctuation: a model reads this text.
+
+## EXT1
+tags: extensions, csharp, errors
+Bonsai compiles script extensions, which are Extensions/*.cs, with the CodeDOM C# 5 compiler in every
+release up to 2.9.3, not with Roslyn. String interpolation, ?. and ?[], nameof, expression bodied members, auto property
+initializers, out var, using var and pattern matching all fail at load with CS1056, CS1002 and
+friends. Write C# 5 only: string.Format instead of interpolation, an explicit null check instead of
+?., and `as` plus a null test instead of `is T x`.
+source: ScriptExtensionsProvider.cs:164-166; bonsai-rx.org scripting extensions docs
+
+## EXT3
+tags: extensions, csharp, packages
+A successful dotnet build and a LangVersion in Extensions.csproj prove nothing about what Bonsai will
+accept. Bonsai reads that csproj only for PackageReference ids, AllowUnsafeBlocks and UseWindowsForms,
+then compiles Extensions/**/*.cs itself with only /unsafe and /optimize, ignoring DefineConstants
+(#2121). Load the top level workflow in Bonsai to test a script extension. Library repositories that
+ship package operators are the exception, where dotnet build is the real build.
+source: ScriptExtensionsProjectMetadata.cs:55,70-83, ScriptExtensionsProvider.cs:93,147-154; issue #2121
+
+## EXT4
+tags: extensions, errors, editor
+Script compile errors go only to stderr, and Bonsai then runs on without the Extensions assembly. What
+you see instead is a red placeholder node or "proxy for the unknown type", which looks like a missing
+package. Launch Bonsai from a terminal when debugging extensions so the real error is visible.
+source: ScriptExtensionsProvider.cs:167-179; bonsai-rx.org scripting extensions docs
+
+## EXT5
+tags: extensions, environment
+Compilation is skipped silently unless both Extensions.csproj sits in the workflow directory and at
+least one .cs file exists under Extensions/. Loose .cs files with no csproj are never compiled and
+nothing is reported. Create the csproj before expecting any script to load.
+source: ScriptExtensionsProvider.cs:87-94
+
+## EXT6
+tags: extensions, editor
+Scripts compile once per editor process, into %TEMP%\Extensions.<GUID>\, with no cache. Reload
+Extensions kills and relaunches the editor child, requires a saved workflow and loses undo history,
+and a newly added script node stays a placeholder reading "Extensions must be reloaded" until that
+happens. Save the workflow first, then reload.
+source: EditorForm.cs:2369-2382, ScriptComponentEditor.cs:206-262; issue #1834
+
+## EXT7
+tags: extensions, errors
+An extension operator class must be public. Saving a workflow that contains a non public extension
+type throws.
+source: WorkflowBuilder.cs:206-211
+
+## EXT8
+tags: extensions, packages
+PackageReferences in Extensions.csproj resolve only against packages installed in the Bonsai
+environment, and references to non Bonsai packages are ignored silently (#2032). Generated code naming
+an external type, for example Harp.Behavior.DigitalOutputs, fails with CS0234 when the matching
+package is absent from the environment. Install the package in the environment, not only in the
+csproj.
+source: ScriptExtensionsProvider.cs:30-77,100-116; issue #2032
+
+## EXT9
+tags: extensions, packages, versions
+Bonsai rewrites Extensions.csproj additively and only upward: it creates a net472 template when one is
+missing and bumps PackageReference versions up, never down (#2275). The csproj therefore drifts above
+Bonsai.config, so IntelliSense offers different types from the ones the workflow will run. Trust
+Bonsai.config for the runtime version. Files damaged by the pre 2.9.0 newline stripping bug (#2055)
+are not repaired (#2276).
+source: ScriptExtensionsProjectMetadata.cs:28-38,100-108; issues #2275, #2055, #2276
+
+## EXT10
+tags: extensions, namespaces, xml
+Extension types serialize as clr-namespace:<Namespace>;assembly=Extensions, and a class in the global
+namespace as clr-namespace:;assembly=Extensions. Moving a class to another namespace breaks the xmlns
+of every workflow that references it, and the node loads as a placeholder. Change the workflow xmlns
+in the same edit as the namespace.
+source: WorkflowBuilder.cs:742-837, the type resolution path described in XML1
+
+## EXT13
+tags: extensions, editor, versions
+Smaller extension traps: collection properties need Reload Extensions before the property grid
+initialises them (#2652), System.Design could not be referenced before 2.9.2 (#2693), debugging works
+only through Visual Studio Attach to Process and not VS Code, and Mono on Linux accepts newer C# than
+Windows does, so a script can compile on one operating system only (#2031).
+source: issues #2652, #2693, #2031
+
+## EXT14
+tags: extensions, csharp, versions
+The C# 5 ceiling ends with PR #2707, merged to main on 2026-11-18 and not yet in a release. It
+compiles out of process with Roslyn through a portable .NET 8 Bonsai.Build tool, which makes
+LangVersion load bearing, caches output in .bonsai/Build (gitignore it) and makes the .NET 8 runtime a
+requirement (#2723). Until a release ships it, assume C# 5.
+source: PR #2707; issue #2723
+
+## XML1
+tags: xml, namespaces, serialization
+Types bind through the xsi:type prefix, mapped to clr-namespace:<Namespace>;assembly=<Assembly> and
+loaded with Assembly.Load. The prefix is only a label: the URI is what binds. The root element is
+<WorkflowBuilder Version="..." xmlns="https://bonsai-rx.org/2018/workflow">, and generic arguments go
+in a TypeArguments attribute with its own bracket grammar. Declare the namespace on the root or the
+node loads as a placeholder.
+source: WorkflowBuilder.cs:742-837,1429-1462
+
+## XML2
+tags: xml, serialization, operators
+Combinators and builders serialize differently. A [Combinator] class is written
+<Expression xsi:type="Combinator"><Combinator xsi:type="rx:Timer" />, with its property elements in
+the combinator's own namespace such as <rx:DueTime>. An ExpressionBuilder subclass is the Expression
+element itself. Call getOperator for the exact XML rather than guessing which form applies.
+source: CombinatorBuilder.cs:14,41-48
+
+## XML3
+tags: xml, namespaces
+Prefixes come from the assembly level XmlNamespacePrefixAttribute, and namespaces without one get
+positional p1, p2 and so on. Only namespaces actually in use are declared, duplicates gain a suffix
+such as rx2, and sys and scg are special cased for System and System.Collections.Generic. A pN prefix
+is not stable vocabulary: read the declaration on the root, never assume it.
+source: WorkflowBuilder.cs:322-359
+
+## XML4
+tags: xml, namespaces, packages
+Standard prefixes: rx Bonsai.Reactive in assembly Bonsai.Core, cv Vision, drw Vision.Drawing, dsp Dsp,
+gl Shaders, gli Shaders.Input, glr Shaders.Rendering, al Audio, osc Osc, io Bonsai.IO in assembly
+Bonsai.System rather than Bonsai.IO, port Bonsai.IO.Ports, res Bonsai.Resources, wie Windows.Input,
+scr Scripting.Expressions, num Numerics, gui Gui, zg Gui.ZedGraph, and ui and viz Design.
+source: the XmlNamespacePrefix assembly attributes of the installed packages
+
+## XML5
+tags: xml, subjects, errors
+A bare xsi:type="PublishSubject", and the same for BehaviorSubject, AsyncSubject, ReplaySubject and
+ResourceSubject, binds an obsolete builder in the default workflow namespace and draws hatched. Write
+rx:PublishSubject with xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core". Bare
+SubscribeSubject and MulticastSubject are correct and need no prefix.
+source: Bonsai.Core Expressions/*SubjectBuilder.cs, their XmlType and Obsolete attributes
+
+## XML6
+tags: xml, subjects
+BehaviorSubject has two forms and mixing them breaks the file. The declaration is a source:
+TypeArguments="sys:Boolean" plus <rx:Name>, and no input edge. The publication is a subject builder
+sitting on a stream: <Name> unprefixed, no TypeArguments, fed by an edge.
+source: Bonsai.Reactive BehaviorSubject.cs:18,42
+
+## XML7
+tags: xml, errors, serialization
+A workflow that opens fine proves little. XmlSerializer ignores unknown property elements silently,
+and a type that cannot be resolved becomes a fabricated UnknownTypeBuilder placeholder with the real
+load error buried in its Description, round tripping back to the original type name on save. Build the
+workflow to find out whether it is actually correct.
+source: WorkflowBuilder.cs:507-590,927-949
+
+## XML8
+tags: xml, errors, properties
+Invalid enum values do fail, unlike unknown property elements: an obsolete enum value stops the file
+loading at all (#2159, open). Unknown built in core types do not round trip as unknown types (#606).
+source: issues #2159, #606
+
+## XML9
+tags: xml, versions
+The Version header is the writing Bonsai.Core version, and readers never gate on it. A file older than
+2.9.0 is upgraded in memory with a warning and its file name is cleared, so it must be saved again. A
+newer file opens with no warning at all, its unknown types become placeholders, and saving stamps the
+older version over it. Check the header before editing a file that came from another machine.
+source: WorkflowBuilder.cs:122-227, ElementStore.cs:56-61, UpgradeHelper.cs:104-115
+
+## XML10
+tags: xml, editor
+XML comments do not survive the editor round trip, because the file is deserialized into objects and
+written back out from them. Use an Annotation node for anything that has to stay in the file.
+source: the round trip at WorkflowBuilder.cs:507-590 described in XML7
+
+## XML11
+tags: xml, properties, serialization
+Workflow files and CLI values are invariant culture. TimeSpans serialize as XSD durations through
+shadow string properties, so PT1S and not 00:00:01, and enums serialize as names. The property grid
+edits in the current culture, so decimal comma confusion lives in the user interface, not in the file.
+source: Bonsai.Reactive Timer.cs:24-57, IncludeWorkflowBuilder.cs:205
+
+## XML12
+tags: xml, graph, editing
+Edges index nodes by position. <Nodes> is insertion order and <Edge From="0" To="1" Label="Source1" />
+uses zero based indices into it, so inserting or removing a node shifts every later index and every
+edge that names one. After renumbering by hand, delete the layout sidecar, which matches nodes by
+position too (see ED7).
+source: ExpressionBuilderGraphExtensions.cs:1366-1378, ExpressionBuilderArgument.cs:67-80
+
+## XML14
+tags: xml, editor, properties, git
+Never commit a workflow that was saved while it was running. Running values are persisted on save,
+including externalized properties driven by the workflow itself (#2248, open), and the stale literal
+becomes the real value as soon as a mapping is lost. Leave operator defaults or obvious sentinels for
+anything that is configured at run time.
+source: issue #2248
+
+## XML15
+tags: xml, includes, editing
+Greps over Bonsai XML mislead. An include is <Expression xsi:type="IncludeWorkflow" Path="...">, so
+the pattern IncludeWorkflow Path= matches nothing, and a subject declaration uses <rx:Name> while a
+publication uses <Name>. Treat an empty grep over workflow XML as suspect and check the real element
+shape first.
+source: IncludeWorkflowBuilder serialization and the combinator form in XML2
+
+## XML16
+tags: xml, properties, mapping
+Externalized property rules: duplicate externalized names in one scope are rejected, a DisplayName
+containing spaces breaks saving a workflow extension (#2398, open), and removing a property from a C#
+operator makes the workflow fail to load until every mapping that names it is deleted too.
+source: bonsai-rx.org property mapping docs; issue #2398
+
+## XML17
+tags: xml, serialization, versions
+Serialization edge cases fixed in 2.9.2: two same named types from different namespaces as generic
+arguments, for example the DigitalInput enums of two Harp packages, ran but failed on save or copy
+(#2654), and one failed save poisoned the serializer cache for the rest of the session (#2656).
+Duplicate xmlns prefixes can still throw on save (#897, open).
+source: issues #2654, #2656, #897
+
+## XML18
+tags: xml, namespaces, packages
+The mscorlib, System, System.Core and System.Drawing namespaces are force mapped to .NET Framework 4.0
+identities, so they need no Bonsai.config entry. Every other assembly named in an xmlns must be
+present in the environment.
+source: WorkflowBuilder.cs:1410-1416
+
+## XML19
+tags: xml, versions
+Files written before 2018 use the https://horizongir.org/bonsai namespace, are converted by XSLT on
+read, and are rewritten wholesale when saved. Copy and paste between workflows is XML text on the
+clipboard, which is how snippets are shared.
+source: WorkflowBuilder.cs:596-673; 2.9.0 release notes
+
+## INC1
+tags: includes, paths, errors
+Relative include paths resolve against the top level workflow's directory, at every nesting depth,
+including includes inside included files. Loading is a bare File.OpenRead against the process working
+directory, which the bootstrapper sets to the opened workflow's folder. There is no search path and
+the Extensions folder is not probed: the literal path exists, or the build fails with "The specified
+workflow could not be found".
+source: IncludeWorkflowBuilder.cs:354-359, Program.cs:283-292
+
+## INC2
+tags: includes, editor
+Never open an included workflow on its own to check it. Its own folder becomes the base, so its
+relative includes and its Extensions folder resolve somewhere else, producing missing includes and
+hatched nodes that are artefacts of how you opened it. Load check from the top level workflow.
+source: the resolution rule at IncludeWorkflowBuilder.cs:354-359 described in INC1
+
+## INC3
+tags: includes, paths
+Path forms: an extensionless path gets .bonsai appended, and a non rooted path containing a colon is
+an embedded resource written Assembly:Rest.Of.Name, where the colon becomes a dot in the manifest name
+and an empty assembly part throws. The editor writes backslash relative paths for files under the
+project folder and absolute paths otherwise, and paths are not normalized across platforms (#1741).
+source: IncludeWorkflowBuilder.cs:300-351, PathConvert.cs:21-33; issue #1741
+
+## INC4
+tags: includes, subjects, scope
+Includes do not scope subjects. Two instances of an include that declares a subject collide with "A
+variable with the specified name 'X' already exists", and an include can see its includer's subjects.
+Wrap a reusable include's body in Defer so each invocation gets its own copy.
+source: IncludeContext.cs; BuildContext.cs:50-99
+
+## INC5
+tags: includes, errors
+Self inclusion is detected only by exact path equality up the include chain, so two spellings of the
+same file are not caught. Circular top level includes corrupted editor state before 2.9.0 (#2234).
+source: IncludeWorkflowBuilder.cs:362-375; issue #2234
+
+## INC6
+tags: includes, editor
+Edits to an included file are picked up on the next build or validate, not live, because reload keys
+on the file write time. Embedded resource includes load once per builder instance. Rebuild after
+editing an include.
+source: IncludeWorkflowBuilder.cs:387-409
+
+## INC7
+tags: includes, properties, mapping
+Include property overrides are per instance and can vanish. They live as raw XML on the include node
+in the including file, and on save an override is written only when every node mapped to it holds the
+same value, otherwise it is dropped silently. Includes are read only in the editor, and Ungroup turns
+one into an inline GroupWorkflow copy.
+source: IncludeWorkflowBuilder.cs:153-209,283-298; bonsai-rx.org editor docs
+
+## PKG1
+tags: packages, environment, git
+Reproducibility rests on .bonsai/Bonsai.config plus NuGet.config: commit both, and gitignore Packages,
+*.exe and *.exe.settings. Running bonsai --init creates the environment and scrapes dependencies from
+every *.bonsai file below it.
+source: bonsai-rx.org environments docs; Program.cs:200-230
+
+## PKG2
+tags: packages, environment, cli
+The environment is chosen by location: the nearest .bonsai/Bonsai.config above the workflow wins,
+including on double click since 2.9.0 (#2315), and that environment's own Bonsai.exe is re executed
+unless --no-env is passed. A workflow under docs/workflows/ therefore runs in the repository
+environment, not in one of its own.
+source: EnvironmentSelector.cs:88-127; issue #2315
+
+## PKG3
+tags: packages, versions, environment
+Version pinning is three way: the launcher exe, the Bonsai package pin in Bonsai.config, and the
+workflow Version headers. The launcher checks an environment's bootstrapper against a hardcoded SHA256
+table and rejects unknown pins with "unsupported bootstrapper version". Keep the launcher
+ProductVersion equal to the pin. A 2.9.1 launcher rejecting a 2.9.0 environment was a regression fixed
+in 2.9.2.
+source: EnvironmentSelector.cs:31-47,176-208; 2.9.2 release notes
+
+## PKG4
+tags: packages, versions, errors
+Updating the Bonsai package replaces Bonsai.exe on disk and leaves a Bonsai.exe.old backup. The 2.9.2
+bootstrapper was broken (#2713), so an environment updated to it through the package manager fails
+with "Could not load file or assembly 'Bonsai.Configuration'". Restore .bonsai/Bonsai.exe.old, or move
+to 2.9.3.
+source: PackageConfigurationUpdater.cs:470-482; issue #2713
+
+## PKG5
+tags: packages, environment, headless, errors
+A --no-editor restore installs only the packages Bonsai.config lists, not their dependencies, and
+still exits 0. The editor then fails later with FileNotFoundException on OpenCV.Net, OpenTK, ZedGraph
+or System.Linq.Dynamic.Core. Compute the dependency closure from the nuspecs, or restore through the
+package manager interface, and never run two bootstraps at once.
+source: five independent lab reports; not confirmed against Bonsai source
+
+## PKG6
+tags: packages, environment
+Bonsai.config anatomy: Packages is the restore manifest, AssemblyReferences lists the assemblies the
+toolbox scans, AssemblyLocations maps a name plus processorArchitecture to a path under Packages/, and
+LibraryFolders holds the native DLL directories per architecture. Extensions folders are runtime only.
+Opening the package manager rewrites locations to forward slashes, and restoring from GitHub Packages
+lowercases ids.
+source: PackageConfiguration.cs:18-43, PackageConfigurationUpdater.cs:51-83
+
+## PKG7
+tags: packages, environment, errors
+Assembly conflicts throw at install and shadow at load. Two packages providing the same assembly name
+and architecture from different locations throw during install, while at load the first registration
+wins, so a stale Bonsai.config entry silently shadows an Extensions or --lib DLL. Resolution tries
+MSIL first, then the process architecture.
+source: PackageConfigurationUpdater.cs:209-216, ConfigurationHelper.cs:55-70,217-222
+
+## PKG8
+tags: packages, environment
+Patching a DLL inside Packages/ is reverted by the next package operation, and an installed copy of a
+package you are developing shadows your compiled source (see PKG7). Bump the version of a locally
+repacked package instead of overwriting it, and delete .bonsai/Packages/<id>.<version>/ to force a
+reinstall.
+source: bonsai-rx.org create package docs; PackageConfigurationUpdater.cs:209-216
+
+## PKG9
+tags: packages, environment
+Feeds: nuget.org only, since MyGet went away in 2.9.0. A package appears in the manager only when it
+declares PackageType BonsaiLibrary, plus Dependency, or BonsaiGallery. GitHub Packages needs a classic
+personal access token with read:packages written literally into a gitignored .bonsai/NuGet.config,
+because %VAR% expansion fails when Bonsai is started from Explorer.
+source: 2.9.0 release notes, create package docs; Constants.cs:12-14
+
+## PKG10
+tags: packages, includes
+A library package that embeds workflows embeds them as resources, so the package must be rebuilt after
+every workflow edit. It must also declare every Bonsai package its embedded workflows use, and its
+version must be bumped between releases or the environment keeps the old copy.
+source: bonsai-rx.org create package docs
+
+## PKG11
+tags: packages, versions
+Bonsai.Scripting.Expressions, which provides ExpressionTransform, moved to the
+bonsai-rx/expression-scripting repository in 2.9.1 (PR #2439) and ships 2.10.x alongside core 2.9.x.
+The Extensions compiler stayed in core. File ExpressionTransform issues in the new repository.
+source: PR #2439
+
+## PKG12
+tags: versions, packages
+Release timeline: 2.9.0 on 2025-06-03 brought the layout move, the NuGet migration, package types and
+the local environment on double click; 2.9.1 on 2026-07-06 brought the WithLatestFrom fix, the
+scripting split, --debug and layout robustness; 2.9.2 on 2026-11-12 brought serialization and CsvWriter
+fixes and a broken bootstrapper; 2.9.3 on 2026-11-17 is the hotfix. Check the pin in Bonsai.config
+before relying on any of those fixes.
+source: Bonsai release notes
+
+## PKG13
+tags: packages, versions
+Native dependencies pin versions hard. Bonsai.Sleap and DeepLabCut need tensorflow.dll beside Bonsai,
+and Sleap on GPU needs CUDA 11.3 with cuDNN 8.2; Bonsai.Vimba needs Vimba SDK 5.1.0; some vendor
+capture modules need --noboot. The Basler camera package is Bonsai.Pylon and its operator is
+PylonCapture.
+source: the package READMEs and nuget listings
+
+## SGEN6
+tags: sgen, serialization, packages
+Known open Bonsai.Sgen issues: YAML writes enum member names rather than values (#115), tuples cannot
+be read (#135), a scalar union produces an empty class (#134), PT style durations throw (#85),
+external types do not serialize to JSON (#67), and generic local models are unsupported (#136). Check
+these before blaming the schema.
+source: Bonsai.Sgen issues #115, #135, #134, #85, #67, #136
+
+## ED1
+tags: editor, cli, environment
+Bonsai.exe is a two stage bootstrapper: the parent restores packages and spawns the editor as a child
+over a named pipe. Kill the whole process tree of a PID you started. Killing by name takes down the
+user's other editors, and killing only the parent leaves an orphaned child holding cameras and serial
+ports open.
+source: Program.cs:249-345
+
+## ED2
+tags: editor, extensions, packages
+The editor process relaunches when a workflow in another directory is opened, on Reload Extensions,
+and on returning from the package manager, the gallery or an export. Undo history and unsaved
+visualizer state die with it. Save before doing any of those.
+source: EditorForm.cs UpdateWorkflowDirectory, Program.cs:267-335
+
+## ED3
+tags: cli, headless, errors
+A --no-editor run exits 0 even when the workflow errors, because only bootstrap failures return -1.
+Parse stderr to decide whether a headless run actually succeeded.
+source: WorkflowRunner.cs:88-97, Launcher.cs:140-159
+
+## ED4
+tags: cli, headless, layout
+A --no-editor run is not headless when a layout file exists: it opens visualizer windows and a tray
+icon. A truly headless run needs no layout, and --visualizer-layout picks one explicitly.
+source: WorkflowRunner.cs:17-85,126-135
+
+## ED5
+tags: cli, properties
+CLI semantics: --start starts with debugging and --start-no-debug is the plain run, with the
+auto-generated aliases -p, -s and -snd. A -p:Name=Value targets the externalized display name,
+converts in invariant culture, and reaches nested workflows through dotted named group paths, throwing
+when the name is ambiguous. --export-image writes SVG, --info prints the resolved environment, and
+--debug, added in 2.9.1, is a headless debugger.
+source: Program.cs:71-106, CommandLineParser.cs:29-57, ExpressionBuilderGraphExtensions.cs:56-105
+
+## ED6
+tags: layout, editor, git
+Since 2.9.0 layout sidecars live in .bonsai\Settings\<relative dir>\<name>.layout with a matching
+.editor file. A legacy <name>.bonsai.layout beside the workflow is still read as a fallback and is
+deleted after the next save. They hold visualizer state only, so they are safe to delete and right to
+gitignore.
+source: Project.cs:14-19,79-110, LayoutHelper.cs:18-26; PR #1956
+
+## ED7
+tags: layout, editor, errors
+Layouts match nodes by position, so after renumbering or disabling nodes the editor can crash on open
+and a --no-editor run can throw InvalidCastException in MashupControlVisualizerBase.Load. Delete the
+layout after renumbering by hand. To block a branch while keeping the layout, use Skip with a huge
+count instead of Disable.
+source: lab reports, with guards added in #2213, #2603 and #2594
+
+## ED8
+tags: editor, timing, graph
+Editor shortcuts: Ctrl+D disables a node rather than duplicating it and Shift+Ctrl+D re enables it,
+Shift+drag onto a node disconnects it, and double click opens editors only while stopped, with
+Ctrl+double click while running. Watch mode caps at 10 Hz and does not track individual subscriptions,
+so never judge timing from it.
+source: bonsai-rx.org editor docs
+
+## ED9
+tags: editor, extensions
+Workflows under Extensions/ appear in the toolbox namespaced by their folder path, and files that fail
+to parse are skipped silently. When the working directory is the install folder or a system folder,
+file dialogs redirect to My Documents. The editor window title is the file name, then a star while
+there are unsaved changes, then " (Running)" while it runs, then the word Bonsai.
+source: Project.cs:26-41,117-146
+
+## ED10
+tags: headless, errors, graph
+Test a workflow with Build(), not just by loading it. Duplicate subjects, missing subjects, mapping
+type mismatches and unknown externalized names surface only at build, and hardware nodes touch nothing
+until subscribe, so a build needs no hardware. A headless WorkflowBuildException names no node, and
+disabling nodes to bisect is unreliable (see ED7).
+source: BuildContext.cs:50-72
+
+## RT1
+tags: subjects, scope, errors
+GroupWorkflow and IncludeWorkflow do not scope subjects, while Defer, SelectMany, CreateObservable and
+every other nested workflow builder do. A name declared in a group or an include lands in the parent
+scope, and a duplicate throws "A variable with the specified name 'X' already exists". Lookup walks
+outward, so an inner scope sees outer subjects but not the reverse, which means wrapping setup in
+Defer hides its subjects from everything else.
+source: BuildContext.cs:50-99, WorkflowExpressionBuilder.cs:149, GroupContext.cs:33-41; subjects docs; issue #1758
+
+## RT2
+tags: subjects, errors
+SubscribeSubject and MulticastSubject resolve by name at build time. A missing name throws "The
+specified variable 'X' was not found in the current build context", a type mismatch throws, and an
+empty name builds silently to nothing. The file loads in all three cases, so build it.
+source: SubscribeSubject.cs:45-73, BuildContext.cs:62-72
+
+## RT3
+tags: subjects, timing, graph
+A node with several successors is multicast, not resubscribed: at build it is wrapped in a
+PublishBranchBuilder, or a ReplayLatestBranchBuilder for property mapping edges, so every branch shares
+one upstream subscription. Late subscribers miss values silently, and Repeat on one branch does not
+restart the shared source, it resumes mid stream.
+source: ExpressionBuilderGraphExtensions.cs:985-994; bonsai-rx.org subjects docs
+
+## RT4
+tags: subjects, timing
+Subject semantics differ and the choice is load bearing. PublishSubject drops values for late
+subscribers. BehaviorSubject is a ReplaySubject(1) with no seed that ignores source completion, so a
+headless run routed through one never completes. AsyncSubject emits only when its source completes, so
+put Take(1) upstream. ResourceSubject needs IDisposable values and disposes them at scope end.
+MulticastSubject forwards OnCompleted, so a command subject written from a short lived scope must be a
+BehaviorSubject.
+source: bonsai-rx.org subjects docs
+
+## RT10
+tags: mapping, properties, timing
+Three mapping nodes, three timings. A PropertyMapping edge is not an input argument: it writes into
+the single live operator instance asynchronously to the data flow. An InputMapping assigns and then
+passes the element through as a real input, so it is synchronized. An ExternalizedMapping is build
+time only, applying at deserialization, before any runtime PropertyMapping, which then overwrites it.
+source: PropertyMappingBuilder.cs:64-75, InputMappingBuilder.cs:49-54, ExternalizedMappingBuilder.cs:56-59
+
+## RT12
+tags: mapping, properties
+Mapping targets are single level: Value.Enable is not addressable, and selectors cannot index
+dictionary keys. Mapping onto a nested group resolves one level of externalized names and fans out to
+every node mapped to that name. Externalize the inner property explicitly instead of reaching through
+a dotted path.
+source: ExpressionBuilder.cs:1060-1086
+
+## RT15
+tags: mapping, timing, sinks, subscription
+Some properties are read once, at subscribe, and later mappings are ignored silently: Timer's DueTime
+and Period, the file name of CsvWriter and the other file sinks, and the path of sources such as
+ReadAllText. An upstream Delay does not help, and an empty literal path fails at subscribe with "path
+is not of a legal form". Put the sink inside a scope that already holds the value, for example a
+SelectMany on the value, and map the path in there.
+source: bonsai-rx.org property mapping docs
+
+## RT17
+tags: scheduling, scope
+SelectMany runs its nested workflow once per element, on Observable.Return(element), and merges the
+results unordered. CreateObservable builds the nested workflow but stays latent until a higher order
+operator subscribes to it.
+source: SelectMany.cs:64-84; bonsai-rx.org higher order docs
+
+## RT18
+tags: scheduling, timing
+Concat subscribes to input N+1 only after input N completes successfully. A lazily subscribed second
+input misses one shot values, a non terminating input stalls it forever, and all inputs must share one
+element type or the build fails with "No method overload found". A BooleanProperty(false) into Take(1)
+into Condition completes empty, which is a clean way to let Concat advance.
+source: bonsai-rx.org combinator docs
+
+## RT19
+tags: scheduling, timing
+Zip pairs by position and buffers without bound when the rates differ. CombineLatest and WithLatestFrom
+emit nothing until every input has emitted at least once, and CombineLatest re fires on any later
+input, which is a trap for hardware initialisation.
+source: issue #683
+
+## RT20
+tags: scheduling, harp, versions, performance
+Before 2.9.1 WithLatestFrom used one shared gate, so a slow consumer stalled the latest value side,
+and with a 1 kHz Harp clock it stalled the Harp producer thread (#2600, fixed by PR #2630). On 2.9.0
+avoid WithLatestFrom in a workflow that has Harp devices.
+source: issue #2600, PR #2630
+
+## RT24
+tags: operators, errors, data-types
+Binary operator builders such as Add and Equal convert operands only when both are primitive, so a
+Nullable<T> against a T throws at build and you must select .Value first. On tuples they left fold
+across all items, so Equal compares (Item1==Item2)==Item3; non string IEnumerables fold too and throw
+when empty. With a single input, a hidden Operand property freezes its type at the first build.
+source: BinaryOperatorBuilder.cs:54-169
+
+## RT25
+tags: scheduling, performance
+Bonsai applies no SynchronizationContext, so blocking inside OnNext blocks the producer thread
+(#1428). Move slow work off the producing thread with ObserveOn, and for a serialized request and
+reply use Select into Observable.Defer followed by Concat.
+source: issue #1428
+
+## RT27
+tags: sinks, logging, timing, subscription
+Writers open at subscribe and buffer, so a 0 KB file means subscribed but no data yet. StreamSink
+writers such as CsvWriter, MatrixWriter and ImageWriter queue writes on an unbounded background thread,
+so a crash loses the tail (#2689), and CsvWriter flushes about 4 KB at a time and on completion. A
+headless test must TakeUntil an end condition before reading the file.
+source: issue #2689
+
+## RT28
+tags: sinks, logging, versions
+CsvWriter quirks: a nested string member inherits the parent's column name (#2662), so flatten first;
+nullable members misaligned the header until 2.9.2; there is no nested List<T> expansion (#2242);
+member less types are degenerate (#2243); output is ASCII only (#2246); and it is intolerant of a
+missing or changed file name (#2247).
+source: issues #2662, #2242, #2243, #2246, #2247
+
+## RT30
+tags: sinks, logging
+Two shapes lose data silently: a CsvWriter with Overwrite true and no Suffix inside a per trial
+SelectMany keeps only the last trial, and two writers pointed at one file name fight over it. Give per
+trial writers a suffix, or build the file name from the trial.
+source: community discussion #2672
+
+## RT32
+tags: scheduling, operators
+In Bonsai.Shaders and BonVision, gl:Timer and gl:Delay run on the render loop: they are frame
+quantized and they stop when the render loop dies. Use them for frame locked stimuli and clock trial
+logic with the ordinary reactive timers. Resources load after CreateWindow and before the first
+RenderFrame, and draw order follows node order.
+source: BonVision documentation
+
+## RT37
+tags: data-types, operators
+Bonsai.Vision and Bonsai.Dsp exchange OpenCV.Net IplImage and Mat values, not System.Drawing types,
+and Dsp buffers are channels by samples. The IronPython scripting package is Python 2 and has no
+numpy.
+source: the package assemblies and their READMEs
+
+## HARP1
+tags: harp, devices
+A Harp device emits no events until it is in Active mode, which is OperationControl register 10 with
+bits 1:0 set to 1, where 0 is Standby. The Bonsai Device node writes its OperationMode, which defaults
+to Active, at connect, and writes Standby on dispose, so a board left in Standby by another tool stays
+silent.
+source: Harp Device specification; Bonsai.Harp Device.cs
+
+## HARP2
+tags: harp, devices
+Event streams also need their own enable register. On Behavior that is EventEnable, register 77 and
+not "EnableEvents", defaulting to 31 with PortDI 0x1, PortDIO 0x2, AnalogData 0x4, Camera0 0x8 and
+Camera1 0x10; StepperDriver has EnableEncoders and its siblings. A silent stream on a device that is
+in Active mode usually means this register.
+source: the device.yml files for Behavior and StepperDriver
+
+## HARP3
+tags: harp, timestamps
+Heartbeat defaults disagree. The firmware ALIVE_EN bit, OperationControl bit 7, defaults on, but the
+Bonsai Device node's Heartbeat property defaults to Disabled and rewrites OperationControl at connect.
+Set it Enabled when a watchdog or chunked logging depends on it. The heartbeat arrives on register 8,
+TimestampSeconds.
+source: Harp Device specification against Bonsai.Harp Device.cs
+
+## HARP4
+tags: harp, logging
+Every Write echoes back as a timestamped Write reply. Filter with FilterMessageType when you want only
+Events, and log the echo as the hardware time of the actuation.
+source: Harp protocol; bonsai-rx.org Bonsai.Harp operators article
+
+## HARP5
+tags: harp, errors, versions
+Error replies, which are MessageType bit 3 giving 9 for a read error and 10 for a write error, throw
+HarpException and stop the workflow unless IgnoreErrors is set. Firmware older than the typed package
+means registers that do not exist, and their reads and writes come back as exactly these errors.
+source: Bonsai.Harp Device.cs
+
+## HARP6
+tags: harp, logging
+DumpRegisters defaults to true and floods a burst of Read messages covering every register at connect.
+That is useful as a record of initial state and wrong to treat as live events.
+source: Bonsai.Harp Device.cs
+
+## HARP7
+tags: harp, timestamps
+Harp timestamps are Seconds as a U32 plus Micros as a U16 counted in 32 microsecond ticks, with a
+maximum of 31249, so the time is Seconds + Micros * 32e-6. Register 9 uses the same unit, so reading it
+as microseconds is wrong by a factor of 32.
+source: Harp BinaryProtocol and Device specification
+
+## HARP8
+tags: harp, timestamps
+Harp time is device clock seconds from the 1904-01-01 UTC epoch, and it is boot relative unless the
+device is on a clock chain or TimestampSeconds has been written. SynchronizeTimestamp writes whole
+seconds of host UTC only, and files named from unsynced timestamps show 1904 dates. Host Timestamped
+values are a different timebase, so never compare the two directly.
+source: CreateTimestamped.cs, SynchronizeTimestamp.cs, Harp clock specification
+
+## HARP9
+tags: harp, timestamps
+Clock lock and clock chains override host writes. With CLK_LOCK set, which is register 14, a write to
+TimestampSeconds is rejected, although devices power up unlocked. A device on a clock chain follows
+the chain, which overwrites a host write every second.
+source: Harp Device specification
+
+## HARP10
+tags: harp, errors, devices
+A "HarpException ... WhoAmI" at start means the COM port mapping moved. Typed Device nodes check
+WhoAmI, but the generic Bonsai.Harp Device has WhoAmI 0 and accepts anything, so two boards of the
+same type that swap ports pass silently. Check the port assignment before changing the workflow.
+source: Bonsai.Harp Device.cs
+
+## HARP11
+tags: harp, subjects
+The wiring pattern for a Harp device is a PublishSubject on the Device output and a BehaviorSubject on
+the Device input, because a BehaviorSubject ignores OnCompleted from transient command sources and so
+keeps the port open. Commands go in through MulticastSubject.
+source: bonsai-rx.org Bonsai.Harp operators article
+
+## HARP12
+tags: harp, logging
+Log raw MessageBytes per register, never parsed values, as the primary record. GroupByRegister
+followed by MessageWriter writes {base}_{address}{ext} files of concatenated Harp messages that
+harp-python reads back.
+source: Bonsai.Harp MessageWriter.cs; the Aeon LogHarp.bonsai workflow
+
+## HARP13
+tags: harp, packages, operators
+Harp.<Device> packages are generated from device.yml by the Harp.Generators T4 templates in
+harp-tech/generators, not by Bonsai.Harp.CodeGeneration. Each gives a Device with a baked WhoAmI, per
+register Foo and TimestampedFoo types, and polymorphic Parse, Format, FilterRegister and CreateMessage
+in the device namespace, where the chosen register reshapes the property grid. Bonsai.Harp itself
+lives in bonsai-rx/harp, and the device dialog and firmware upload need Bonsai.Harp.Design.
+source: the StepperDriver device.yml; bonsai-rx.org Bonsai.Harp operators article
+
+## HARP14
+tags: harp, devices
+Protocol hygiene: write ResetDevice, register 11, one bit at a time; writing DeviceName, register 12,
+resets the device; SerialNumber, register 13, is a two step write; and MUTE_RPL makes Writes appear to
+vanish, so Bonsai keeps it off. Device.cs discards frames arriving before the first OperationControl
+reply, and application registers start at 32.
+source: Harp Device specification; Bonsai.Harp Device.cs
+
+## HARP15
+tags: harp, devices
+Behavior register 44, AnalogData, carries ADC0, the encoder and ADC1 in a single event, so all three
+arrive together and share one timestamp.
+source: the Behavior device.yml

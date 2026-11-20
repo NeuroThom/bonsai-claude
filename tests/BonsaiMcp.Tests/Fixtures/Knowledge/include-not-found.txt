@@ -1,0 +1,13 @@
+bonsai knowledge: 3 of 3 entries matching "the specified workflow could not be found", best first.
+
+INC1 [includes, paths, errors]
+Relative include paths resolve against the top level workflow's directory, at every nesting depth, including includes inside included files. Loading is a bare File.OpenRead against the process working directory, which the bootstrapper sets to the opened workflow's folder. There is no search path and the Extensions folder is not probed: the literal path exists, or the build fails with "The specified workflow could not be found".
+source: IncludeWorkflowBuilder.cs:354-359, Program.cs:283-292
+
+RT2 [subjects, errors]
+SubscribeSubject and MulticastSubject resolve by name at build time. A missing name throws "The specified variable 'X' was not found in the current build context", a type mismatch throws, and an empty name builds silently to nothing. The file loads in all three cases, so build it.
+source: SubscribeSubject.cs:45-73, BuildContext.cs:62-72
+
+EXT13 [extensions, editor, versions]
+Smaller extension traps: collection properties need Reload Extensions before the property grid initialises them (#2652), System.Design could not be referenced before 2.9.2 (#2693), debugging works only through Visual Studio Attach to Process and not VS Code, and Mono on Linux accepts newer C# than Windows does, so a script can compile on one operating system only (#2031).
+source: issues #2652, #2693, #2031

@@ -12,6 +12,9 @@ namespace BonsaiMcp.Cli.Hosting;
 static class StdioCommand
 {
     const string Instructions = "Tools for Bonsai (bonsai-rx.org) visual reactive programming projects. "
+        + "Call getBonsaiKnowledge before writing or editing a workflow or a script extension: it holds "
+        + "verified Bonsai behaviour, and with no arguments it returns a short primer that applies to "
+        + "every Bonsai task. "
         + "Call getOpenWorkflows to see what the user has open in the Bonsai editor, getWorkflow for a "
         + "compact outline of a .bonsai file, getOperatorCatalogue to find installed operators and "
         + "getOperator for one operator's properties and the XML to paste into a workflow. "
