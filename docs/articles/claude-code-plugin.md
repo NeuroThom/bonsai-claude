@@ -1,6 +1,6 @@
 # Claude Code Plugin
 
-The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, which opens a Claude Code session in an editor tool window, docked to the right of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process.
+The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, which opens a Claude Code session in an editor tool window, docked along the bottom of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process.
 
 > [!WARNING]
 > The plugin requires an editor built from the `editor-extensions` branch of the [NeuroThom/bonsai](https://github.com/NeuroThom/bonsai/tree/editor-extensions) fork, which adds the [editor plugin](editor-plugins.md) extension point and the services the panel uses. Released versions of Bonsai do not load it.
@@ -50,7 +50,7 @@ The plugin is not yet distributed as a package. Build it from source and copy it
 
 ## Using the plugin
 
-Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens on the right of the workflow and starts `claude --ide` in the folder of the open workflow. The panel is a tool window like `Find Results` and `Watch`: drag its caption to dock it on another side or to float it in its own window, for example on a second monitor, use the pin button in its caption to auto hide it, or drop it onto another tool window to group them in tabs. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
+Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens along the bottom of the workflow, spanning its width, and starts `claude --ide` in the folder of the open workflow. The panel is a tool window like `Find Results` and `Watch`: drag its caption to dock it on another side or to float it in its own window, for example on a second monitor, use the pin button in its caption to auto hide it, or drop it onto another tool window to group them in tabs. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
 
 The session connects to the editor automatically. The input line then shows the active workflow, for example `In ticker.bonsai`, and the path of that workflow is attached to every prompt. You can refer to "this workflow" or "the open workflow" without naming the file. When you open another workflow, the context follows it.
 

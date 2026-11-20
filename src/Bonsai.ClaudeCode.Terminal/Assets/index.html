@@ -104,7 +104,6 @@
       var fitAddon = new FitAddon.FitAddon();
       term.loadAddon(fitAddon);
       term.open(container);
-      fitAddon.fit();
 
       function copySelection() {
         if (!term.hasSelection()) return;
@@ -158,15 +157,73 @@
       term.onBinary(function (data) { post({ type: 'binary', data: data }); });
       term.onResize(function (size) { post({ type: 'resize', cols: size.cols, rows: size.rows }); });
 
-      var fitPending = false;
-      new ResizeObserver(function () {
-        if (fitPending) return;
-        fitPending = true;
-        window.requestAnimationFrame(function () {
-          fitPending = false;
-          fitAddon.fit();
-        });
-      }).observe(container);
+      // xterm takes its number of columns and rows from the size of its container, and the
+      // fit addon clamps the result to a minimum of two columns. A measurement taken while
+      // the container has no size, which happens while the panel is being docked, reparented,
+      // auto hidden or restored, would therefore size the pseudoconsole to two columns and
+      // wrap everything the process writes after one or two characters. The terminal is
+      // measured only when the container has a real size, and the host is told the terminal
+      // is ready, which is what starts the process, only once a real size has been measured.
+      var readyPosted = false;
+      var fitHandle = 0;
+
+      function measure() {
+        if (fitHandle) {
+          window.clearTimeout(fitHandle);
+          fitHandle = 0;
+        }
+        if (container.clientWidth < 1 || container.clientHeight < 1) return;
+        // Until xterm has measured a cell the fit addon proposes nothing, so the terminal is
+        // measured again on the next frame rather than started at the default size.
+        if (!fitAddon.proposeDimensions()) {
+          if (!readyPosted) window.requestAnimationFrame(measure);
+          return;
+        }
+
+        fitAddon.fit();
+        postReady();
+      }
+
+      function postReady() {
+        if (readyPosted) return;
+        readyPosted = true;
+        post({ type: 'ready', cols: term.cols, rows: term.rows });
+        term.focus();
+      }
+
+      function scheduleFit(delay) {
+        if (fitHandle) window.clearTimeout(fitHandle);
+        fitHandle = window.setTimeout(measure, delay);
+      }
+
+      // Measurements are coalesced, so dragging the edge of the panel resizes the
+      // pseudoconsole once the drag settles instead of on every frame, which would make the
+      // process redraw itself continuously. The first measurement is not delayed, because it
+      // is what starts the process.
+      new ResizeObserver(function () { scheduleFit(readyPosted ? 50 : 0); }).observe(container);
+
+      // Moving a float window to a monitor with different scaling changes the size of a cell
+      // without changing the size of the container, so the resize observer does not fire and
+      // the terminal has to be measured again.
+      function watchDevicePixelRatio() {
+        if (!window.matchMedia) return;
+        var query = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
+        if (!query.addEventListener) return;
+        query.addEventListener('change', function () {
+          watchDevicePixelRatio();
+          scheduleFit(50);
+        }, { once: true });
+      }
+
+      watchDevicePixelRatio();
+
+      // Do not remove this fallback. Nothing above guarantees the container is ever given a
+      // size: the session can be started while the panel is auto hidden or hidden behind
+      // another tab, and then no measurement is ever taken. Waiting for one would leave a
+      // session that silently never starts, which is a much worse failure than starting at
+      // the default size, so the process starts anyway after a short wait and the terminal
+      // is measured, and the pseudoconsole resized, as soon as the panel is shown.
+      window.setTimeout(postReady, 2000);
 
       function decode(base64) {
         var binary = window.atob(base64);
@@ -187,15 +244,17 @@
           term.options.theme = newOptions.theme;
           term.options.fontFamily = newOptions.fontFamily;
           term.options.fontSize = newOptions.fontSize;
-          fitAddon.fit();
+          // A cell is a different size in the new font, and xterm measures it when it next
+          // renders, so the terminal is measured again on the following frame.
+          window.requestAnimationFrame(measure);
           return { cols: term.cols, rows: term.rows };
         },
+        refresh: function () { measure(); },
         paste: function (text) { term.paste(text); },
         focus: function () { term.focus(); }
       };
 
-      post({ type: 'ready', cols: term.cols, rows: term.rows });
-      term.focus();
+      measure();
     })();
   </script>
 </body>

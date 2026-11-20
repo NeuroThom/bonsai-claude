@@ -21,17 +21,20 @@ namespace Bonsai.ClaudeCode.Terminal
     /// the VS Code integrated terminal.
     /// </summary>
     /// <remarks>
-    /// The process is started once the terminal page has loaded and measured its size, so the
-    /// pseudoconsole is created with the right number of columns and rows. If the WebView2
-    /// runtime is not installed the control shows a message instead of the terminal.
+    /// The process is started once the terminal page has loaded and measured a real size, so
+    /// the pseudoconsole is created with the number of columns and rows the user can see, and
+    /// it is resized whenever the control is. If the WebView2 runtime is not installed the
+    /// control shows a message instead of the terminal.
     /// </remarks>
     public class TerminalControl : UserControl
     {
         const string VirtualHostName = "bonsai-claudecode-terminal.example";
         const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
         const int DefaultScrollback = 5000;
+        const int RefreshInterval = 50;
         static readonly object ExitedEvent = new object();
 
+        readonly System.Windows.Forms.Timer refreshTimer;
         readonly WebView2 webView;
         readonly LinkLabel messageLabel;
         readonly object outputLock = new object();
@@ -53,6 +56,9 @@ namespace Bonsai.ClaudeCode.Terminal
         public TerminalControl()
         {
             Scrollback = DefaultScrollback;
+            refreshTimer = new System.Windows.Forms.Timer();
+            refreshTimer.Interval = RefreshInterval;
+            refreshTimer.Tick += refreshTimer_Tick;
             webView = new WebView2();
             webView.Dock = DockStyle.Fill;
             webView.AllowExternalDrop = false;
@@ -248,6 +254,30 @@ namespace Bonsai.ClaudeCode.Terminal
             FocusTerminal();
         }
 
+        /// <inheritdoc/>
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            ScheduleRefresh();
+        }
+
+        /// <inheritdoc/>
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible) ScheduleRefresh();
+        }
+
+        /// <inheritdoc/>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            // Docking, floating, auto hiding and theme changes all reparent the control, which
+            // recreates its handle, so the page is measured again in case the control changed
+            // size while the browser was detached and could not observe it.
+            ScheduleRefresh();
+        }
+
         /// <summary>
         /// Raises the <see cref="Exited"/> event.
         /// </summary>
@@ -263,6 +293,7 @@ namespace Bonsai.ClaudeCode.Terminal
             if (disposing)
             {
                 pageReady = false;
+                refreshTimer.Dispose();
                 StopSession();
             }
 
@@ -421,6 +452,29 @@ namespace Bonsai.ClaudeCode.Terminal
             {
                 pageReady = false;
                 ShowMessage("The terminal view stopped unexpectedly. Close and reopen the panel to restart it.", null);
+            }
+        }
+
+        /// <summary>
+        /// Asks the page to measure itself again. The page measures itself whenever its own
+        /// size changes, but a resize while the browser is hidden, a move to a monitor with
+        /// different scaling, or a reparent can leave the measurement stale. Requests are
+        /// coalesced, so dragging the edge of the panel sends one request when the drag
+        /// settles instead of one for every intermediate size.
+        /// </summary>
+        void ScheduleRefresh()
+        {
+            if (IsDisposed || Disposing || DesignMode || refreshTimer == null) return;
+            refreshTimer.Stop();
+            refreshTimer.Start();
+        }
+
+        void refreshTimer_Tick(object sender, EventArgs e)
+        {
+            refreshTimer.Stop();
+            if (pageReady)
+            {
+                ExecuteScript("window.terminalHost.refresh()");
             }
         }
 
