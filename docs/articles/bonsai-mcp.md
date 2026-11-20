@@ -16,13 +16,20 @@ The [Claude Code Plugin](claude-code-plugin.md) hosts the same IDE bridge inside
 
 ## Installation
 
-`bonsai-mcp` is not yet published as a package. Build it from source with the .NET 10 SDK:
+`bonsai-mcp` is a .NET tool. It is not published to nuget.org yet, so build the package from source with the .NET 10 SDK and install it from the local output:
 
 ```powershell
-dotnet build src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj
+dotnet pack src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj --configuration Release --output artifacts\package
+dotnet tool install --global --add-source artifacts\package bonsai-mcp
 ```
 
-The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe` and runs on the .NET 8 runtime. Run `bonsai-mcp doctor` to check the environment:
+The tool is a framework dependent command named `bonsai-mcp`, it runs on the .NET 8 runtime, and installing it puts it on the `PATH`, so every later command here works from any directory. Continuous integration also builds the same package and publishes it as the `bonsai-mcp-nupkg` artifact of a run, which you can download and install the same way.
+
+To take a newer build, run `dotnet tool update --global --add-source artifacts\package bonsai-mcp`, and to remove it, `dotnet tool uninstall --global bonsai-mcp`. A running `bonsai-mcp stdio` or `bonsai-mcp serve` holds the installed files open, so stop or restart the Claude Code sessions that spawned them first, otherwise the update fails with a file in use error.
+
+To try a build without touching the global installation, install it into a directory of its own with `dotnet tool install --tool-path <dir> --add-source artifacts\package bonsai-mcp` and run `<dir>\bonsai-mcp.exe`.
+
+Run `bonsai-mcp doctor` to check the environment:
 
 ```text
 lock directory   C:\Users\<user>\.claude\ide  exists
@@ -36,7 +43,7 @@ editors          0 running
 Register the tool server once with `claude mcp add`. User scope makes the tools available in every project:
 
 ```powershell
-claude mcp add --scope user bonsai -- <path-to>\bonsai-mcp.exe stdio
+claude mcp add --scope user bonsai -- bonsai-mcp stdio
 ```
 
 Running `claude mcp list` should then report the `bonsai` server as connected. Inside a session the tools appear to the model with the `mcp__bonsai__` prefix, for example `mcp__bonsai__getOpenWorkflows`, and `/mcp` lists them.
@@ -177,7 +184,7 @@ Detection runs every second in the bridge and in the tool server. Reading anothe
 ## Troubleshooting
 
 **`claude mcp list` does not show `bonsai` as connected.**
-Check that the path in the registration points at the built `bonsai-mcp.exe`, and that the .NET 8 runtime is installed. Running `bonsai-mcp stdio --verbose` by hand should print nothing to standard output until it receives a request.
+Check that `bonsai-mcp doctor` runs from a plain terminal, which confirms the tool is installed and on the `PATH`, and that the .NET 8 runtime is installed. Claude Code spawns the command written in the registration, so a registration made against an old build path keeps using that path: remove it with `claude mcp remove bonsai` and add it again as above. Running `bonsai-mcp stdio --verbose` by hand should print nothing to standard output until it receives a request.
 
 **`/ide` does not list Bonsai.**
 Check that `bonsai-mcp serve` is running and that `bonsai-mcp doctor` reports the lock directory Claude Code uses. If `CLAUDE_CONFIG_DIR` is set for Claude Code, it must also be set for the bridge. Claude Code offers an IDE only when the session's working directory is inside one of the workspace folders in the lock file, so start `claude` inside the project folder, or add the folder with `--workspace`.
@@ -203,7 +210,7 @@ These notes record behaviour of the Claude Code command line interface (version 
 
 The following are planned and not available today:
 
-- Publishing `bonsai-mcp` as a .NET tool, so the registration can use a stable command instead of a build path.
+- Publishing the `bonsai-mcp` package to nuget.org, so that installing it needs no local build.
 - Starting the bridge automatically from the tool server.
 - Static checks reported through `getDiagnostics`, such as missing include targets and xmlns assemblies absent from `Bonsai.config`.
 - Expanding workflows embedded as resources in package assemblies.

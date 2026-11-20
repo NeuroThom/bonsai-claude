@@ -21,14 +21,28 @@ or saves workflows.
   `.bonsai` environments.
 - Claude Code (CLI, VS Code extension or desktop app).
 
+## Install
+
+`bonsai-mcp` is a .NET tool. It is not published to nuget.org yet, so build the package and install
+it from the local output:
+
+```
+dotnet pack src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj --configuration Release --output artifacts\package
+dotnet tool install --global --add-source artifacts\package bonsai-mcp
+```
+
+`bonsai-mcp` is then on the `PATH` and `bonsai-mcp doctor` reports the environment. Later versions
+go in with `dotnet tool update --global --add-source artifacts\package bonsai-mcp`, and
+`dotnet tool uninstall --global bonsai-mcp` removes it. A running `bonsai-mcp stdio` or
+`bonsai-mcp serve` holds the installed files open, so stop or restart the Claude Code sessions that
+spawned them before updating.
+
 ## Build
 
 ```
 dotnet build
 dotnet test
 ```
-
-The executable lands at `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe`.
 
 The editor plugin (`Bonsai.ClaudeCode`) needs a local build of the bonsai-rx fork; see
 [the plugin article](docs/articles/claude-code-plugin.md). Without it, build and test everything
@@ -44,7 +58,7 @@ dotnet test bonsai-claude.ci.slnf
 Register the MCP tool server once (user scope makes it available in every project):
 
 ```
-claude mcp add --scope user bonsai -- <path-to>\bonsai-mcp.exe stdio
+claude mcp add --scope user bonsai -- bonsai-mcp stdio
 ```
 
 `claude mcp list` should then show `bonsai: ... - Connected`. The tools appear to the model as

@@ -20,18 +20,19 @@ The plugin is built on a new editor plugin extension point, described in [Editor
 
 ## Quick start
 
-1. Build the command line tool:
+1. Build the command line tool and install it. It is a .NET tool, not yet published to nuget.org, so the package comes from a local build:
 
    ```powershell
-   dotnet build src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj
+   dotnet pack src\BonsaiMcp.Cli\BonsaiMcp.Cli.csproj --configuration Release --output artifacts\package
+   dotnet tool install --global --add-source artifacts\package bonsai-mcp
    ```
 
-   The executable is written to `src\BonsaiMcp.Cli\bin\Debug\net8.0\bonsai-mcp.exe`.
+   `bonsai-mcp` is then on the `PATH`.
 
 2. Register the tool server with Claude Code. User scope makes it available in every project:
 
    ```powershell
-   claude mcp add --scope user bonsai -- <path-to>\bonsai-mcp.exe stdio
+   claude mcp add --scope user bonsai -- bonsai-mcp stdio
    ```
 
    Running `claude mcp list` should report `bonsai` as connected.

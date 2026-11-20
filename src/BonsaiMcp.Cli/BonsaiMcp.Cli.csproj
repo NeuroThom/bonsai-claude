@@ -8,10 +8,17 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>bonsai-mcp</ToolCommandName>
     <PackageId>bonsai-mcp</PackageId>
+    <Title>bonsai-mcp</Title>
+    <PackageTags>bonsai;claude;claude-code;mcp;dotnet-tool</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <IsPackable>true</IsPackable>
     <RollForward>LatestMajor</RollForward>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\BonsaiMcp\BonsaiMcp.csproj" />
