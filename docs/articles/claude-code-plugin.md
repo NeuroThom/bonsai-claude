@@ -11,7 +11,7 @@ The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving th
 - The Microsoft Edge WebView2 Runtime, which renders the terminal. It is included with current versions of Windows; if it is missing, the panel shows a link to download it.
 - The Bonsai editor built from the `editor-extensions` branch of the fork.
 - The Claude Code command line interface. The plugin looks for `claude.exe` in this order: the path in the `CLAUDE_EXE` environment variable, the folders on the `PATH`, and the executable bundled with the most recently updated Claude Code extension for VS Code.
-- Optionally, the `bonsai` tool server from [bonsai-mcp](bonsai-mcp.md), registered with Claude Code, which gives the session the Bonsai tools. The workflow context does not need it.
+- Optionally, the `bonsai` tool server from [bonsai-mcp](bonsai-mcp.md), registered with Claude Code, which gives the session the Bonsai tools. The panel copies that registration into a configuration of its own, so the server you registered is the server the panel session gets. See [What the session loads](#what-the-session-loads). The workflow context does not need it.
 
 ## Installation
 
@@ -86,7 +86,7 @@ Claude Code can also read the selection with the `getCurrentSelection` and `getL
 
 The panel follows the editor theme. Selecting `Tools` > `Dark Theme` switches the tool window caption, the toolbar and the terminal colors together, and the session keeps running across the switch.
 
-If the `bonsai` tool server is registered, the session can also call the Bonsai tools:
+If the `bonsai` tool server is registered with Claude Code, the session can also call the Bonsai tools:
 
 - `mcp__bonsai__getOpenWorkflows`: the running editors and the workflow each one has open.
 - `mcp__bonsai__getWorkflow`: a compact outline, or the XML, of a workflow, with included workflows expanded.
@@ -103,6 +103,21 @@ Selecting the `Claude Code` command while the panel is showing hides it, and sel
 When the editor starts, the plugin starts an IDE bridge inside the editor process. The bridge listens on a free loopback port and writes a lock file named after that port in the `ide` folder of the Claude Code configuration directory (`%USERPROFILE%\.claude\ide`). The lock file announces an IDE named `Bonsai`, with the folder of the open workflow and the enclosing git repository, if any, as workspace folders. The lock file is deleted when the editor closes.
 
 The panel starts Claude Code with `CLAUDE_CODE_SSE_PORT` set to the port of the bridge and `ENABLE_IDE_INTEGRATION` set to `true`, so the session connects to this editor even when Bonsai was started from a VS Code terminal. The panel also removes the session variables a Claude Code session passes on to the processes it starts, such as `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_CHILD_SESSION`, so the embedded session always runs as a session of its own and saves its transcript for `--resume`. A Claude Code session started outside the editor, in the workflow folder, can also connect to the bridge with `/ide`.
+
+### What the session loads
+
+A Claude Code session started the ordinary way loads everything you have set up for general work, which on an account with the claude.ai connectors switched on means every one of those connectors, the instructions each one ships with and the names of all their tools. Inside a workflow editor none of that is useful, and all of it is paid for in tokens on every request of the session. The panel therefore starts Claude Code with two arguments of its own:
+
+- `--mcp-config` with a small configuration file the panel writes, holding the `bonsai` tool server and nothing else, together with `--strict-mcp-config`, which tells Claude Code to read no other tool server configuration. The definition in that file is copied from wherever you registered the server, in the same order of precedence Claude Code itself uses: the entry for this folder in `%USERPROFILE%\.claude.json`, then `.mcp.json` beside the workflow, then the user wide entry in `%USERPROFILE%\.claude.json`. If the server is registered nowhere, the file holds no server at all and the session simply has no Bonsai tools, as it did before.
+- `--append-system-prompt-file` with the Bonsai primer, which is the same text the `getBonsaiKnowledge` tool returns when it is called with no query. The session therefore starts knowing how a workflow file is shaped, how nodes are addressed, how a type binds through its `xsi:type` prefix, that script extensions compile with a C# 5 compiler, how include paths resolve, and that `getBonsaiKnowledge` is there for anything more specific.
+
+Both files are written to `%LOCALAPPDATA%\Bonsai.ClaudeCode\Session\<editor process id>` when the session starts, so you can read exactly what the panel handed Claude Code.
+
+What this does not change is the rest of the Claude Code environment: the built-in tools, the skill listing, the agent listing and your `CLAUDE.md` all load as usual. Those are the larger part of what a session carries, and Claude Code offers no way to trim them that the panel could use without taking capabilities away from you.
+
+#### Getting your usual environment back
+
+Set the `BONSAI_CLAUDE_FULL_ENVIRONMENT` environment variable before starting the editor, to `1` or to any value other than `0`, `false` or `no`. The panel then starts Claude Code with `--ide` alone, which is what it did before, so the session loads every tool server you have configured and the primer is not appended. Use it when you genuinely want a connector in the panel, for example to write a meeting note or read a document while you work on a workflow.
 
 ## Limitations
 

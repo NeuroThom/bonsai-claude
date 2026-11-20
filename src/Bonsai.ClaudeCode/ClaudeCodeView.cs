@@ -121,7 +121,9 @@ namespace Bonsai.ClaudeCode
 
             messageLabel.Visible = false;
             terminal.Visible = true;
-            terminal.StartProcess(claudePath, "--ide", Environment.CurrentDirectory, environment);
+            var workingDirectory = Environment.CurrentDirectory;
+            var arguments = ClaudeSessionOptions.BuildArguments(workingDirectory);
+            terminal.StartProcess(claudePath, arguments, workingDirectory, environment);
             sessionActive = true;
         }
 

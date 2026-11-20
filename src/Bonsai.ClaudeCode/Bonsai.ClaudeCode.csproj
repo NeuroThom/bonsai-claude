@@ -24,6 +24,13 @@
     </Reference>
   </ItemGroup>
 
+  <!-- The same file the knowledge assembly embeds, linked rather than copied, so the primer the
+       panel appends to the system prompt and the primer getBonsaiKnowledge returns are one text. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\BonsaiMcp\Knowledge\bonsai-primer.md"
+                      LogicalName="Bonsai.ClaudeCode.bonsai-primer.md" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Bonsai.ClaudeCode.Tests" />
   </ItemGroup>
