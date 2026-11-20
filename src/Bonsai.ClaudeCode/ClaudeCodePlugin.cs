@@ -45,6 +45,9 @@ namespace Bonsai.ClaudeCode
         ClaudePanelToolbar toolbar;
         ToolStripSeparator menuSeparator;
         ToolStripMenuItem claudeMenuItem;
+        Action removeToolbarButton;
+        Image toolbarImage;
+        ClaudePanelCommands commands;
         ClaudeCodeView view;
         Form floatingForm;
 
@@ -125,6 +128,25 @@ namespace Bonsai.ClaudeCode
             editorForm.TextChanged += editorForm_TextChanged;
             UpdateContext();
 
+            // Every command which opens the panel is registered here, so the toolbar button and
+            // the menu item are never read for the state of the panel, only drawn from it. The
+            // docking system takes the panel off screen without raising anything on it, when the
+            // user closes it from its caption and when a theme switch rebuilds the dock layout,
+            // so the commands are redrawn whenever the editor goes idle rather than on an event.
+            commands = new ClaudePanelCommands(() => IsViewShowing, ShowView, HideView);
+            Application.Idle += application_Idle;
+
+            try
+            {
+                InitializeToolbarService(provider);
+            }
+            catch (TypeLoadException ex)
+            {
+                // Editors built before the toolbar service existed cannot resolve it; the panel
+                // is then reached from the Tools menu alone.
+                Trace.TraceWarning("{0}", ex.Message);
+            }
+
             var toolsMenu = FindToolsMenu(editorForm);
             if (toolsMenu == null)
             {
@@ -132,10 +154,28 @@ namespace Bonsai.ClaudeCode
             }
 
             claudeMenuItem = new ToolStripMenuItem(ToolWindowTitle);
-            claudeMenuItem.Click += delegate { ToggleView(); };
+            claudeMenuItem.Click += delegate { commands.Toggle(); };
             menuSeparator = new ToolStripSeparator();
             toolsMenu.DropDownItems.Add(menuSeparator);
             toolsMenu.DropDownItems.Add(claudeMenuItem);
+            commands.Add(value => claudeMenuItem.Checked = value);
+        }
+
+        // Kept out of line for the same reason as CreateSelectionTracker. The button itself is
+        // held as a delegate, never as a field of its own type, for the same reason again.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void InitializeToolbarService(IServiceProvider provider)
+        {
+            var toolbarService = provider.GetService(typeof(IEditorToolbarService)) as IEditorToolbarService;
+            if (toolbarService == null)
+            {
+                return;
+            }
+
+            toolbarImage = ToolbarIcon.Create();
+            var button = toolbarService.AddButton(ToolWindowTitle, toolbarImage, commands.Toggle);
+            removeToolbarButton = button.Remove;
+            commands.Add(value => button.Checked = value);
         }
 
         // Kept out of line for the same reason as CreateSelectionTracker.
@@ -268,13 +308,9 @@ namespace Bonsai.ClaudeCode
             }
         }
 
-        void ToggleView()
+        void application_Idle(object sender, EventArgs e)
         {
-            if (IsViewShowing)
-            {
-                HideView();
-            }
-            else ShowView();
+            commands.Refresh();
         }
 
         void ShowView()
@@ -357,11 +393,24 @@ namespace Bonsai.ClaudeCode
                 floatingForm = null;
             }
 
+            Application.Idle -= application_Idle;
             view?.Dispose();
             view = null;
             if (editorForm != null)
             {
                 editorForm.TextChanged -= editorForm_TextChanged;
+            }
+
+            if (removeToolbarButton != null)
+            {
+                removeToolbarButton();
+                removeToolbarButton = null;
+            }
+
+            if (toolbarImage != null)
+            {
+                toolbarImage.Dispose();
+                toolbarImage = null;
             }
 
             claudeMenuItem?.Dispose();

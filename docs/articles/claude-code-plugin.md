@@ -1,6 +1,6 @@
 # Claude Code Plugin
 
-The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a single `Claude Code` command to the `Tools` menu, which opens a Claude Code session in an editor tool window, docked along the bottom of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process. The panel carries a toolbar of its own, which is where you allow or refuse workflow edits and see what the session is attached to.
+The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, and a button for the same command at the end of the editor toolbar, beside the watch button. Either one opens a Claude Code session in an editor tool window, docked along the bottom of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process. The panel carries a toolbar of its own, which is where you allow or refuse workflow edits and see what the session is attached to.
 
 > [!WARNING]
 > The plugin requires an editor built from the `editor-extensions` branch of the [NeuroThom/bonsai](https://github.com/NeuroThom/bonsai/tree/editor-extensions) fork, which adds the [editor plugin](editor-plugins.md) extension point and the services the panel uses. Released versions of Bonsai do not load it.
@@ -50,9 +50,17 @@ The plugin is not yet distributed as a package. Build it from source and copy it
 
 ## Using the plugin
 
-Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens along the bottom of the workflow, spanning its width, and starts `claude --ide` in the folder of the open workflow. The panel is a tool window like `Find Results` and `Watch`: drag its caption to dock it on another side or to float it in its own window, for example on a second monitor, use the pin button in its caption to auto hide it, or drop it onto another tool window to group them in tabs. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
+Select `Tools` > `Claude Code` in the editor, or press the `Claude Code` button at the end of the editor toolbar, beside the watch button. The `Claude Code` panel opens along the bottom of the workflow, spanning its width, and starts `claude --ide` in the folder of the open workflow. The panel is a tool window like `Find Results` and `Watch`: drag its caption to dock it on another side or to float it in its own window, for example on a second monitor, use the pin button in its caption to auto hide it, or drop it onto another tool window to group them in tabs. The first time you start Claude Code in a folder, it asks whether you trust the files in that folder.
 
 The session connects to the editor automatically. The input line then shows the active workflow, for example `In ticker.bonsai`, and the path of that workflow is attached to every prompt. You can refer to "this workflow" or "the open workflow" without naming the file. When you open another workflow, the context follows it.
+
+### The toolbar button
+
+The plugin adds one button to the editor toolbar, after the editor's own commands, so it sits beside the watch button. Hovering it shows `Claude Code`. Pressing it opens the panel when the panel is hidden and hides it when the panel is showing, which is what the `Tools` menu item does, and the button is drawn pressed exactly while the panel is on screen. The button, the menu item and the panel always agree, however the panel was opened or closed, including when you close it from its own caption and when you switch the editor theme, which rebuilds the whole dock layout. An editor built before the toolbar service existed loads the plugin as before and simply has no button; the `Tools` menu item is then the only way in.
+
+The icon is a neutral placeholder drawn for this project, a console panel with a prompt, and not the Claude mark. It lives at `src\Bonsai.ClaudeCode\Resources\ClaudeCodeToolbarImage.png` and nothing else in the plugin refers to that file, so replacing it is all there is to changing the icon. A replacement must be a 16 by 16 pixel PNG with an alpha channel, which is the size and the kind of image the editor's own toolbar images are, and it must be drawn for the light theme, in dark ink on transparent pixels. The editor inverts every toolbar image it draws on the dark theme, so one light theme image serves both themes and a replacement does not need a dark variant. Rebuild the plugin after replacing the file.
+
+Note that the same inversion rules out putting a brand mark here. The editor repaints every toolbar image for the dark theme, so a mark in its own colours would be drawn in colours that are not its own: the Claude orange `#D97757`, for example, is drawn as `#A84526`. See [TRADEMARKS.md](../../TRADEMARKS.md).
 
 ### The panel toolbar
 

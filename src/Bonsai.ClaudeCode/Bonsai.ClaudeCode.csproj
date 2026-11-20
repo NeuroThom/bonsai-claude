@@ -31,6 +31,13 @@
                       LogicalName="Bonsai.ClaudeCode.bonsai-primer.md" />
   </ItemGroup>
 
+  <!-- The image on the editor toolbar button, embedded the way the editor embeds its own toolbar
+       images. Nothing else refers to the file, so replacing it replaces the icon. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\ClaudeCodeToolbarImage.png"
+                      LogicalName="Bonsai.ClaudeCode.ClaudeCodeToolbarImage.png" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Bonsai.ClaudeCode.Tests" />
   </ItemGroup>
