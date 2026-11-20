@@ -31,6 +31,44 @@ namespace Bonsai.ClaudeCode
         /// <summary>The arguments the panel has always passed, and still passes.</summary>
         public const string IdeArgument = "--ide";
 
+        // ---------------------------------------------------------------------------------------
+        // The built-in Claude Code tools the panel keeps. This is the one list to edit, and the
+        // only part of this file worth reading, when Claude Code gains a tool or when something
+        // turns out to be missing from the panel. A tool not named here is simply absent from the
+        // session, so when in doubt add it: a missing tool is a visible failure, while an extra
+        // one costs only its description. Names are the ones the session reports for itself.
+        //
+        // Left out on purpose, each because a workflow editor has no use for it:
+        //   Artifact, ArtifactComments, ArtifactData  publishing web pages to claude.ai
+        //   Workflow                                  running saved Claude Code workflow scripts
+        //   ReportFindings                            the structured report of a review agent
+        //   SendFeedback                              sending feedback about Claude Code itself
+        //   ScheduleWakeup                            waking the session up later on a timer
+        //   ShareOnboardingGuide                      sharing a Claude Code onboarding guide
+        //
+        // Dropping those takes about 56 KB of tool descriptions out of every request, nearly all
+        // of it Artifact. Setting BONSAI_CLAUDE_FULL_ENVIRONMENT brings them all back.
+        // ---------------------------------------------------------------------------------------
+        public const string PanelTools =
+            // the shell, on both the Windows and the POSIX side
+            "Bash,PowerShell," +
+            // reading and writing the files of the project
+            "Read,Write,Edit,NotebookEdit," +
+            // finding things in them
+            "Glob,Grep," +
+            // the web, for Bonsai documentation and package pages
+            "WebFetch,WebSearch," +
+            // subagents, and the messages which steer and stop them
+            "Agent,ListAgents,SendMessage,TaskStop,Monitor," +
+            // asking the user, planning with them, and the skills they invoke
+            "AskUserQuestion,EnterPlanMode,ExitPlanMode,Skill," +
+            // loading the schema of a deferred tool before it is called
+            "ToolSearch," +
+            // git worktrees, scheduled agents and ending an unattended session
+            "EnterWorktree,ExitWorktree,CronCreate,CronDelete,CronList,EndConversation," +
+            // the remaining session plumbing, kept because its absence would surprise
+            "DesignSync,PublishPlugin,PushNotification,RemoteTrigger";
+
         const string PrimerResource = "Bonsai.ClaudeCode.bonsai-primer.md";
         const string SessionFolderName = "Session";
         const string McpConfigFileName = "mcp.json";
@@ -124,6 +162,9 @@ namespace Bonsai.ClaudeCode
             var arguments = new StringBuilder(IdeArgument);
             arguments.Append(" --mcp-config ").Append(Quote(mcpConfigPath));
             arguments.Append(" --strict-mcp-config");
+            arguments.Append(" --tools ").Append(Quote(PanelTools));
+            // Last, because it takes exactly one value. Both of the options before it accept a
+            // list, so a later argument would be read as another item of that list.
             arguments.Append(" --append-system-prompt-file ").Append(Quote(primerPath));
             return arguments.ToString();
         }

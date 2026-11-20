@@ -37,8 +37,65 @@ namespace Bonsai.ClaudeCode.Tests
 
             Assert.Equal(
                 "--ide --mcp-config \"C:\\tmp\\mcp.json\" --strict-mcp-config " +
+                "--tools \"" + ClaudeSessionOptions.PanelTools + "\" " +
                 "--append-system-prompt-file \"C:\\tmp\\primer.md\"",
                 arguments);
+        }
+
+        [Fact]
+        public void TheOptionTakingOneValueComesLast()
+        {
+            var arguments = ClaudeSessionOptions.BuildArguments(@"C:\tmp\mcp.json", @"C:\tmp\primer.md");
+
+            Assert.EndsWith("--append-system-prompt-file \"C:\\tmp\\primer.md\"", arguments);
+        }
+
+        [Fact]
+        public void ThePanelKeepsTheToolsOrdinaryWorkNeeds()
+        {
+            var tools = ClaudeSessionOptions.PanelTools.Split(',');
+
+            Assert.Contains("Bash", tools);
+            Assert.Contains("PowerShell", tools);
+            Assert.Contains("Read", tools);
+            Assert.Contains("Write", tools);
+            Assert.Contains("Edit", tools);
+            Assert.Contains("Glob", tools);
+            Assert.Contains("Grep", tools);
+            Assert.Contains("Agent", tools);
+            Assert.Contains("Skill", tools);
+            Assert.Contains("ToolSearch", tools);
+        }
+
+        [Fact]
+        public void ThePanelDropsTheToolsAWorkflowEditorHasNoUseFor()
+        {
+            var tools = ClaudeSessionOptions.PanelTools.Split(',');
+
+            Assert.DoesNotContain("Artifact", tools);
+            Assert.DoesNotContain("ArtifactComments", tools);
+            Assert.DoesNotContain("ArtifactData", tools);
+            Assert.DoesNotContain("Workflow", tools);
+            Assert.DoesNotContain("ReportFindings", tools);
+            Assert.DoesNotContain("SendFeedback", tools);
+            Assert.DoesNotContain("ScheduleWakeup", tools);
+            Assert.DoesNotContain("ShareOnboardingGuide", tools);
+        }
+
+        [Fact]
+        public void TheKeepListIsOneCleanCommaSeparatedLine()
+        {
+            var tools = ClaudeSessionOptions.PanelTools.Split(',');
+
+            Assert.All(tools, tool => Assert.Equal(tool.Trim(), tool));
+            Assert.All(tools, tool => Assert.NotEqual(string.Empty, tool));
+            Assert.Equal(tools.Length, new System.Collections.Generic.HashSet<string>(tools).Count);
+        }
+
+        [Fact]
+        public void TheWayOutRestoresEveryToolAndEveryServer()
+        {
+            Assert.Equal("--ide", ClaudeSessionOptions.IdeArgument);
         }
 
         [Fact]

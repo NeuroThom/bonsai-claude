@@ -106,18 +106,34 @@ The panel starts Claude Code with `CLAUDE_CODE_SSE_PORT` set to the port of the 
 
 ### What the session loads
 
-A Claude Code session started the ordinary way loads everything you have set up for general work, which on an account with the claude.ai connectors switched on means every one of those connectors, the instructions each one ships with and the names of all their tools. Inside a workflow editor none of that is useful, and all of it is paid for in tokens on every request of the session. The panel therefore starts Claude Code with two arguments of its own:
+A Claude Code session started the ordinary way loads everything you have set up for general work: every tool server synced from your claude.ai account, the instructions each one ships with, and the description of every built-in tool, including the large ones for publishing web pages and running saved workflow scripts. Inside a workflow editor almost none of that is useful, and all of it is paid for in tokens on every request of the session. Measured in a real panel session, it comes to about 147,000 characters, roughly 37,600 tokens, before you have typed anything. The panel therefore starts Claude Code with three arguments of its own, which bring that down to about 82,000 characters, roughly 21,000 tokens, a saving of 44%.
 
 - `--mcp-config` with a small configuration file the panel writes, holding the `bonsai` tool server and nothing else, together with `--strict-mcp-config`, which tells Claude Code to read no other tool server configuration. The definition in that file is copied from wherever you registered the server, in the same order of precedence Claude Code itself uses: the entry for this folder in `%USERPROFILE%\.claude.json`, then `.mcp.json` beside the workflow, then the user wide entry in `%USERPROFILE%\.claude.json`. If the server is registered nowhere, the file holds no server at all and the session simply has no Bonsai tools, as it did before.
+- `--tools` with the list of built-in tools a workflow editor needs. See [Which tools the panel drops](#which-tools-the-panel-drops) below.
 - `--append-system-prompt-file` with the Bonsai primer, which is the same text the `getBonsaiKnowledge` tool returns when it is called with no query. The session therefore starts knowing how a workflow file is shaped, how nodes are addressed, how a type binds through its `xsi:type` prefix, that script extensions compile with a C# 5 compiler, how include paths resolve, and that `getBonsaiKnowledge` is there for anything more specific.
 
-Both files are written to `%LOCALAPPDATA%\Bonsai.ClaudeCode\Session\<editor process id>` when the session starts, so you can read exactly what the panel handed Claude Code.
+Both files are written to `%LOCALAPPDATA%\Bonsai.ClaudeCode\Session\<editor process id>` when the session starts, so you can read exactly what the panel handed Claude Code. One folder is left there per editor process, two small text files each, and nothing sweeps them; delete the `Session` folder whenever you like, because the files are written again every time a session starts.
 
-What this does not change is the rest of the Claude Code environment: the built-in tools, the skill listing, the agent listing and your `CLAUDE.md` all load as usual. Those are the larger part of what a session carries, and Claude Code offers no way to trim them that the panel could use without taking capabilities away from you.
+What this does not change is the rest of the Claude Code environment. Your skills and slash commands, the agent listing and your `CLAUDE.md` all load as usual, and `/mcp`, `/agents` and the rest work as they always did. The skill listing in particular is about 17,000 characters, and the only way to shrink it is to switch skills off altogether, which would take away commands you may want to type.
+
+#### Which tools the panel drops
+
+The panel keeps the shell, file reading and writing, search, the web tools, subagents, plan mode, skills and tool search, which is everything ordinary work in an editor needs. It leaves out six built-in tools a workflow editor has no use for, and nearly all of the saving is the first of them:
+
+| Tool | Why it is left out |
+|---|---|
+| `Artifact`, `ArtifactComments`, `ArtifactData` | publishing and commenting on web pages hosted by claude.ai, which is not what a workflow folder is for. `Artifact` alone is about 38,000 characters, a quarter of what an ordinary session carries |
+| `Workflow` | running saved Claude Code workflow scripts, which is unrelated to Bonsai workflows despite the name |
+| `ReportFindings` | the structured report a code review agent files |
+| `SendFeedback` | sending feedback about Claude Code itself |
+| `ScheduleWakeup` | waking the session up later on a timer |
+| `ShareOnboardingGuide` | sharing a Claude Code onboarding guide |
+
+If something is missing that you need, the list is a single commented constant named `PanelTools` at the top of `ClaudeSessionOptions.cs` in the plugin. Add the tool there and rebuild; nothing else in the file needs reading. The opt out below brings all of them back without a rebuild.
 
 #### Getting your usual environment back
 
-Set the `BONSAI_CLAUDE_FULL_ENVIRONMENT` environment variable before starting the editor, to `1` or to any value other than `0`, `false` or `no`. The panel then starts Claude Code with `--ide` alone, which is what it did before, so the session loads every tool server you have configured and the primer is not appended. Use it when you genuinely want a connector in the panel, for example to write a meeting note or read a document while you work on a workflow.
+Set the `BONSAI_CLAUDE_FULL_ENVIRONMENT` environment variable before starting the editor, to `1` or to any value other than `0`, `false` or `no`. The panel then starts Claude Code with `--ide` alone, which is what it did before, so every tool server you have configured loads, every built-in tool including `Artifact` comes back, and the primer is not appended. One switch undoes all three arguments together. Use it when you genuinely want a connector or an artifact in the panel, for example to write a meeting note or publish a page while you work on a workflow.
 
 ## Limitations
 
