@@ -25,8 +25,6 @@ namespace Bonsai.ClaudeCode
     public class ClaudeCodePlugin : IEditorPlugin
     {
         const string ToolWindowTitle = "Claude Code";
-        const string ShowPanelText = "Show Panel";
-        const string AllowEditsText = "Allow workflow edits";
 
         // Services added to the editor after the plugin extension point are held as delegates
         // and disposables, never as fields of their own types, so this class still loads on
@@ -40,13 +38,13 @@ namespace Bonsai.ClaudeCode
         IDisposable selectionTracker;
         IDisposable liveWorkflowService;
         IReadOnlyList<ToolDefinition> liveWorkflowTools;
+        Func<bool> getAllowEdits;
         Action<bool> setAllowEdits;
         bool allowedEditsOnce;
+        bool hasSelection;
+        ClaudePanelToolbar toolbar;
         ToolStripSeparator menuSeparator;
-        ToolStripSeparator claudeMenuSeparator;
         ToolStripMenuItem claudeMenuItem;
-        ToolStripMenuItem showPanelMenuItem;
-        ToolStripMenuItem allowEditsMenuItem;
         ClaudeCodeView view;
         Form floatingForm;
 
@@ -111,7 +109,7 @@ namespace Bonsai.ClaudeCode
             {
                 try
                 {
-                    selectionTracker = CreateSelectionTracker(provider, ideBridge);
+                    selectionTracker = CreateSelectionTracker(provider, OnSelectionChanged);
                 }
                 catch (TypeLoadException ex)
                 {
@@ -121,6 +119,12 @@ namespace Bonsai.ClaudeCode
                 }
             }
 
+            // The toolbar model outlives the panel, so the consent state and the context it
+            // carries survive closing and reopening the panel.
+            toolbar = new ClaudePanelToolbar(getAllowEdits, setAllowEdits);
+            editorForm.TextChanged += editorForm_TextChanged;
+            UpdateContext();
+
             var toolsMenu = FindToolsMenu(editorForm);
             if (toolsMenu == null)
             {
@@ -128,19 +132,7 @@ namespace Bonsai.ClaudeCode
             }
 
             claudeMenuItem = new ToolStripMenuItem(ToolWindowTitle);
-            showPanelMenuItem = new ToolStripMenuItem(ShowPanelText);
-            showPanelMenuItem.Click += delegate { ToggleView(); };
-            claudeMenuItem.DropDownItems.Add(showPanelMenuItem);
-            if (setAllowEdits != null)
-            {
-                allowEditsMenuItem = new ToolStripMenuItem(AllowEditsText);
-                allowEditsMenuItem.CheckOnClick = true;
-                allowEditsMenuItem.Click += allowEditsMenuItem_Click;
-                claudeMenuSeparator = new ToolStripSeparator();
-                claudeMenuItem.DropDownItems.Add(claudeMenuSeparator);
-                claudeMenuItem.DropDownItems.Add(allowEditsMenuItem);
-            }
-
+            claudeMenuItem.Click += delegate { ToggleView(); };
             menuSeparator = new ToolStripSeparator();
             toolsMenu.DropDownItems.Add(menuSeparator);
             toolsMenu.DropDownItems.Add(claudeMenuItem);
@@ -159,12 +151,8 @@ namespace Bonsai.ClaudeCode
             var service = new LiveWorkflowService(editingService, provider, editorForm);
             liveWorkflowService = service;
             liveWorkflowTools = LiveWorkflowTools.Create(service);
+            getAllowEdits = () => service.AllowEdits;
             setAllowEdits = allow => service.AllowEdits = allow;
-        }
-
-        void allowEditsMenuItem_Click(object sender, EventArgs e)
-        {
-            setAllowEdits(allowEditsMenuItem.Checked);
         }
 
         /// <summary>
@@ -173,20 +161,45 @@ namespace Bonsai.ClaudeCode
         /// </summary>
         void AllowEditsOnce()
         {
-            if (allowEditsMenuItem == null || allowedEditsOnce)
+            if (setAllowEdits == null || allowedEditsOnce)
             {
                 return;
             }
 
             allowedEditsOnce = true;
-            allowEditsMenuItem.Checked = true;
             setAllowEdits(true);
+        }
+
+        void OnSelectionChanged(string text)
+        {
+            ideBridge.UpdateSelection(text);
+            hasSelection = !string.IsNullOrEmpty(text);
+            UpdateContext();
+        }
+
+        void editorForm_TextChanged(object sender, EventArgs e)
+        {
+            UpdateContext();
+        }
+
+        /// <summary>
+        /// Shows the workflow the session is attached to, and whether a selection is being shared,
+        /// in the panel toolbar. This mirrors what the bridge pushes to the session.
+        /// </summary>
+        void UpdateContext()
+        {
+            var state = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
+            var changed = toolbar.SetContext(state.FileName, hasSelection);
+            if (changed != null)
+            {
+                view?.UpdateToolbarItem(changed);
+            }
         }
 
         // Kept out of line so a missing selection service type surfaces as a TypeLoadException
         // when this method is compiled, inside the caller's try block.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static IDisposable CreateSelectionTracker(IServiceProvider provider, EditorIdeBridge ideBridge)
+        static IDisposable CreateSelectionTracker(IServiceProvider provider, Action<string> selectionChanged)
         {
             var selectionService = provider.GetService(typeof(IWorkflowSelectionService)) as IWorkflowSelectionService;
             if (selectionService == null)
@@ -194,7 +207,7 @@ namespace Bonsai.ClaudeCode
                 return null;
             }
 
-            return new WorkflowSelectionTracker(selectionService, provider, ideBridge.UpdateSelection);
+            return new WorkflowSelectionTracker(selectionService, provider, selectionChanged);
         }
 
         // Kept out of line for the same reason as CreateSelectionTracker.
@@ -220,6 +233,11 @@ namespace Bonsai.ClaudeCode
                 showToolWindow = toolWindowService.ShowToolWindow;
                 hideToolWindow = toolWindowService.HideToolWindow;
             }
+        }
+
+        bool IsSessionConnected()
+        {
+            return ideBridge != null && ideBridge.ConnectedClientCount > 0;
         }
 
         void OnThemeChanged(bool dark)
@@ -262,11 +280,15 @@ namespace Bonsai.ClaudeCode
         void ShowView()
         {
             AllowEditsOnce();
+            // The editor, not the panel, owns the consent state, so the toggle is read back from
+            // the service every time the panel is shown rather than assumed.
+            var consent = toolbar.Refresh();
             if (view == null)
             {
-                view = new ClaudeCodeView(ideBridge?.Port);
+                view = new ClaudeCodeView(ideBridge?.Port, toolbar, IsSessionConnected);
                 view.ApplyTheme(darkTheme);
             }
+            else view.UpdateToolbarItem(consent);
 
             if (!view.IsSessionActive)
             {
@@ -337,9 +359,11 @@ namespace Bonsai.ClaudeCode
 
             view?.Dispose();
             view = null;
-            allowEditsMenuItem?.Dispose();
-            claudeMenuSeparator?.Dispose();
-            showPanelMenuItem?.Dispose();
+            if (editorForm != null)
+            {
+                editorForm.TextChanged -= editorForm_TextChanged;
+            }
+
             claudeMenuItem?.Dispose();
             menuSeparator?.Dispose();
             themeTracker?.Dispose();

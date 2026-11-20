@@ -151,7 +151,7 @@ namespace Bonsai.ClaudeCode
             {
                 throw new ToolException(
                     "live editing is switched off in the editor, so nothing was changed. The user "
-                    + "switches it on with Tools then Claude Code then Allow workflow edits");
+                    + "switches it on with the Allow workflow edits checkbox in the Claude Code panel");
             }
 
             // Checked here as well as on the editor thread: a dialog which is already open owns the

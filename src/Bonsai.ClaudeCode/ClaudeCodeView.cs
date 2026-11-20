@@ -9,13 +9,16 @@ namespace Bonsai.ClaudeCode
 {
     /// <summary>
     /// Represents the Claude Code panel: an embedded terminal running the Claude Code command
-    /// line interface, connected to the IDE bridge hosted by the editor and following the
-    /// editor color theme.
+    /// line interface under a toolbar, connected to the IDE bridge hosted by the editor and
+    /// following the editor color theme.
     /// </summary>
     class ClaudeCodeView : UserControl
     {
         const string SsePortVariable = "CLAUDE_CODE_SSE_PORT";
         const string IdeIntegrationVariable = "ENABLE_IDE_INTEGRATION";
+        const string InterruptSequence = "\u0003";
+        const int StatusInterval = 500;
+        const int BusyInterval = 1000;
         static readonly string[] InheritedSessionVariables = new[]
         {
             "CLAUDECODE",
@@ -27,8 +30,12 @@ namespace Bonsai.ClaudeCode
         };
 
         readonly int? bridgePort;
+        readonly Func<bool> isConnected;
+        readonly ClaudePanelToolbar toolbar;
         readonly TerminalControl terminal;
         readonly Label messageLabel;
+        readonly Timer statusTimer;
+        int lastOutputTicks;
         bool sessionActive;
 
         /// <summary>
@@ -39,12 +46,24 @@ namespace Bonsai.ClaudeCode
         /// The port of the IDE bridge hosted by the editor, or <see langword="null"/> if the
         /// bridge is not running.
         /// </param>
-        public ClaudeCodeView(int? bridgePort)
+        /// <param name="toolbar">The model of the panel toolbar, owned by the plugin.</param>
+        /// <param name="isConnected">
+        /// Reads whether a Claude Code session is connected to the editor bridge, or
+        /// <see langword="null"/> if there is no bridge.
+        /// </param>
+        public ClaudeCodeView(int? bridgePort, ClaudePanelToolbar toolbar, Func<bool> isConnected)
         {
             this.bridgePort = bridgePort;
+            this.toolbar = toolbar ?? throw new ArgumentNullException(nameof(toolbar));
+            this.isConnected = isConnected;
             terminal = new TerminalControl();
             terminal.Dock = DockStyle.Fill;
             terminal.Exited += terminal_Exited;
+            terminal.OutputWritten += terminal_OutputWritten;
+            terminal.ToolbarItemActivated += terminal_ToolbarItemActivated;
+            // Set before the terminal is shown, so the page is measured with the toolbar already
+            // in place and the session starts at the size the user sees.
+            terminal.SetToolbar(toolbar.Items);
             messageLabel = new Label();
             messageLabel.Dock = DockStyle.Fill;
             messageLabel.TextAlign = ContentAlignment.MiddleCenter;
@@ -52,6 +71,10 @@ namespace Bonsai.ClaudeCode
             messageLabel.Visible = false;
             Controls.Add(terminal);
             Controls.Add(messageLabel);
+            statusTimer = new Timer();
+            statusTimer.Interval = StatusInterval;
+            statusTimer.Tick += statusTimer_Tick;
+            statusTimer.Start();
             ApplyTheme(darkTheme: true);
         }
 
@@ -66,7 +89,7 @@ namespace Bonsai.ClaudeCode
         /// <summary>
         /// Starts a Claude Code session in the current directory of the editor, which is the
         /// folder of the open workflow. The session is pointed at the editor IDE bridge so it
-        /// connects automatically.
+        /// connects automatically. Any session already running in the panel is replaced.
         /// </summary>
         public void StartSession()
         {
@@ -103,6 +126,18 @@ namespace Bonsai.ClaudeCode
         }
 
         /// <summary>
+        /// Shows the new state of one toolbar item.
+        /// </summary>
+        /// <param name="item">The item to update, or <see langword="null"/> to do nothing.</param>
+        public void UpdateToolbarItem(TerminalToolbarItem item)
+        {
+            if (item != null)
+            {
+                terminal.SetToolbarItem(item);
+            }
+        }
+
+        /// <summary>
         /// Moves the keyboard focus into the terminal.
         /// </summary>
         public void FocusTerminal()
@@ -111,7 +146,8 @@ namespace Bonsai.ClaudeCode
         }
 
         /// <summary>
-        /// Applies the dark or light terminal theme to match the editor color theme.
+        /// Applies the dark or light terminal theme to match the editor color theme. The toolbar
+        /// colors are derived from the terminal colors, so it follows the same switch.
         /// </summary>
         /// <param name="darkTheme">
         /// <see langword="true"/> to apply the dark theme; <see langword="false"/> to apply the
@@ -127,9 +163,64 @@ namespace Bonsai.ClaudeCode
             messageLabel.ForeColor = ForeColor;
         }
 
+        void terminal_ToolbarItemActivated(object sender, TerminalToolbarItemEventArgs e)
+        {
+            switch (e.Id)
+            {
+                case ClaudePanelToolbar.NewSessionId:
+                    StartSession();
+                    break;
+                case ClaudePanelToolbar.InterruptId:
+                    terminal.SendInput(InterruptSequence);
+                    break;
+                default:
+                    toolbar.Activate(e.Id, e.Checked);
+                    break;
+            }
+        }
+
+        void terminal_OutputWritten(object sender, EventArgs e)
+        {
+            lastOutputTicks = Environment.TickCount;
+        }
+
+        /// <summary>
+        /// Follows the state of the session for the status indicator. A session which is working
+        /// redraws its spinner continuously, so recent output is what tells the panel it is busy;
+        /// nothing else the session does is visible from here.
+        /// </summary>
+        void statusTimer_Tick(object sender, EventArgs e)
+        {
+            ClaudeSessionStatus status;
+            if (!terminal.IsProcessRunning || isConnected == null || !isConnected())
+            {
+                status = ClaudeSessionStatus.Disconnected;
+            }
+            else
+            {
+                status = Environment.TickCount - lastOutputTicks < BusyInterval
+                    ? ClaudeSessionStatus.Busy
+                    : ClaudeSessionStatus.Connected;
+            }
+
+            UpdateToolbarItem(toolbar.SetStatus(status));
+        }
+
         void terminal_Exited(object sender, EventArgs e)
         {
             sessionActive = false;
+        }
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                statusTimer.Stop();
+                statusTimer.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

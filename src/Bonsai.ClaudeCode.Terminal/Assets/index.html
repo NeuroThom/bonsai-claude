@@ -10,6 +10,15 @@
       --page-background: transparent;
       --scrollbar-thumb: rgba(121, 121, 121, 0.4);
       --scrollbar-thumb-hover: rgba(100, 100, 100, 0.7);
+      --toolbar-background: rgba(255, 255, 255, 0.04);
+      --toolbar-border: rgba(255, 255, 255, 0.16);
+      --toolbar-foreground: #cccccc;
+      --toolbar-dim: #9d9d9d;
+      --toolbar-disabled: #6b6b6b;
+      --toolbar-hover: rgba(255, 255, 255, 0.1);
+      --toolbar-active: rgba(255, 255, 255, 0.16);
+      --toolbar-accent: #3b8eea;
+      --toolbar-accent-foreground: #181818;
     }
     html, body {
       margin: 0;
@@ -19,12 +28,111 @@
       overflow: hidden;
       background: var(--page-background);
     }
+    body {
+      /* Pinned to the viewport so that nothing inside the page can ever scroll the page
+         itself, which would carry the toolbar or the terminal out of sight. */
+      position: fixed;
+      top: 0;
+      left: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    #toolbar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px 8px;
+      overflow: hidden;
+      border-bottom: 1px solid var(--toolbar-border);
+      background: var(--toolbar-background);
+      color: var(--toolbar-foreground);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 12px;
+      line-height: 1;
+      user-select: none;
+    }
+    /* A terminal with no toolbar takes no space for one, and looks exactly as it did. */
+    #toolbar:empty {
+      display: none;
+    }
+    #terminal-host {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      /* The terminal is absolutely positioned inside this box and xterm lays out helpers of
+         its own, which can be taller than the box while the panel is being resized. Clipping
+         them here keeps that overflow out of the page, which must never scroll. */
+      overflow: hidden;
+    }
     #terminal {
       position: absolute;
       top: 4px;
       left: 8px;
       right: 0;
       bottom: 0;
+    }
+    .toolbar-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    button.toolbar-item {
+      flex: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    button.toolbar-item:hover:not(:disabled) {
+      background: var(--toolbar-hover);
+    }
+    button.toolbar-item:active:not(:disabled) {
+      background: var(--toolbar-active);
+    }
+    button.toolbar-item:disabled {
+      color: var(--toolbar-disabled);
+      cursor: default;
+    }
+    button.toolbar-item:focus-visible {
+      outline: 1px solid var(--toolbar-accent);
+      outline-offset: 1px;
+    }
+    .toolbar-label {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--toolbar-dim);
+    }
+    .toolbar-box {
+      flex: none;
+      position: relative;
+      width: 13px;
+      height: 13px;
+      border: 1px solid var(--toolbar-dim);
+      border-radius: 3px;
+      box-sizing: border-box;
+    }
+    .toolbar-toggle[aria-checked="true"] .toolbar-box {
+      background: var(--toolbar-accent);
+      border-color: var(--toolbar-accent);
+    }
+    .toolbar-toggle[aria-checked="true"] .toolbar-box::after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      top: 1px;
+      width: 3px;
+      height: 6px;
+      border: solid var(--toolbar-accent-foreground);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
     }
     .xterm .xterm-viewport {
       background-color: transparent;
@@ -46,30 +154,91 @@
   <script src="xterm-addon-fit.js"></script>
 </head>
 <body>
-  <div id="terminal"></div>
+  <div id="toolbar" role="toolbar"></div>
+  <div id="terminal-host"><div id="terminal"></div></div>
   <script>
     (function () {
       'use strict';
 
       // Message protocol with the host:
       //   page to host: { type: 'ready' | 'resize', cols, rows }, { type: 'input' | 'binary', data },
-      //                 { type: 'copy', data }, { type: 'paste' }, { type: 'openLink', uri }
+      //                 { type: 'copy', data }, { type: 'paste' }, { type: 'openLink', uri },
+      //                 { type: 'toolbar', id, checked }
       //   host to page: base64 strings carrying raw UTF-8 output from the pseudoconsole;
       //                 everything else goes through window.terminalHost via ExecuteScriptAsync.
       var webview = window.chrome && window.chrome.webview;
       var config = window.terminalHostConfig || {};
       var options = config.options || {};
       var container = document.getElementById('terminal');
+      var terminalHost = document.getElementById('terminal-host');
+      var toolbar = document.getElementById('toolbar');
 
       function post(message) {
         if (webview) webview.postMessage(message);
       }
 
-      function isDark(color) {
+      // Nothing outside the terminal is ever meant to scroll, and the page has no scrollbars,
+      // but the browser still scrolls a container to reveal the element it has just focused.
+      // xterm keeps a hidden textarea at the cursor, so focusing the terminal while the panel
+      // is short, which happens while it is being docked, restored or resized, scrolls the
+      // page and leaves the toolbar, and sometimes the terminal itself, above the top edge
+      // with no way back. Any such scroll is undone at once. The terminal's own viewport
+      // scrolls normally, because it is inside the terminal and is never touched here.
+      function undoPageScroll() {
+        var root = document.documentElement;
+        if (root.scrollTop) root.scrollTop = 0;
+        if (root.scrollLeft) root.scrollLeft = 0;
+        if (document.body.scrollTop) document.body.scrollTop = 0;
+        if (document.body.scrollLeft) document.body.scrollLeft = 0;
+        if (terminalHost.scrollTop) terminalHost.scrollTop = 0;
+        if (terminalHost.scrollLeft) terminalHost.scrollLeft = 0;
+      }
+
+      window.addEventListener('scroll', function (e) {
+        if (e.target && container.contains(e.target)) return;
+        undoPageScroll();
+      }, true);
+
+      function focusTerminal() {
+        term.focus();
+        undoPageScroll();
+      }
+
+      function parseColor(color) {
         var match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(color || '');
-        if (!match) return true;
-        var r = parseInt(match[1], 16), g = parseInt(match[2], 16), b = parseInt(match[3], 16);
-        return (0.299 * r + 0.587 * g + 0.114 * b) < 128;
+        if (!match) return null;
+        return [parseInt(match[1], 16), parseInt(match[2], 16), parseInt(match[3], 16)];
+      }
+
+      function isDark(color) {
+        var rgb = parseColor(color);
+        if (!rgb) return true;
+        return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 128;
+      }
+
+      // The toolbar colours are derived from the terminal colours the host sends, so the chrome
+      // follows the editor theme without the host having to describe it twice.
+      function mixColor(from, to, amount) {
+        var parts = [];
+        for (var i = 0; i < 3; i++) {
+          parts.push(Math.round(from[i] + (to[i] - from[i]) * amount));
+        }
+        return 'rgb(' + parts[0] + ', ' + parts[1] + ', ' + parts[2] + ')';
+      }
+
+      function applyToolbarColors(style, theme) {
+        var background = parseColor(theme && theme.background);
+        var foreground = parseColor(theme && theme.foreground);
+        if (!background || !foreground) return;
+        style.setProperty('--toolbar-background', mixColor(background, foreground, 0.05));
+        style.setProperty('--toolbar-border', mixColor(background, foreground, 0.2));
+        style.setProperty('--toolbar-foreground', mixColor(background, foreground, 0.95));
+        style.setProperty('--toolbar-dim', mixColor(background, foreground, 0.68));
+        style.setProperty('--toolbar-disabled', mixColor(background, foreground, 0.4));
+        style.setProperty('--toolbar-hover', mixColor(background, foreground, 0.13));
+        style.setProperty('--toolbar-active', mixColor(background, foreground, 0.2));
+        style.setProperty('--toolbar-accent', (theme && theme.brightBlue) || '#3b8eea');
+        style.setProperty('--toolbar-accent-foreground', (theme && theme.background) || '#181818');
       }
 
       function applyPageColors(theme) {
@@ -79,6 +248,7 @@
         if (theme && theme.background) style.setProperty('--page-background', theme.background);
         style.setProperty('--scrollbar-thumb', dark ? 'rgba(121, 121, 121, 0.4)' : 'rgba(100, 100, 100, 0.4)');
         style.setProperty('--scrollbar-thumb-hover', dark ? 'rgba(100, 100, 100, 0.7)' : 'rgba(100, 100, 100, 0.7)');
+        applyToolbarColors(style, theme);
       }
 
       var terminalOptions = {
@@ -105,6 +275,162 @@
       term.loadAddon(fitAddon);
       term.open(container);
 
+      // The toolbar. The page renders whatever items the host gives it and reports activations by
+      // identifier; it knows nothing about what any of them mean.
+      var toolbarItems = [];
+      var toolbarControls = [];
+
+      function isToolbarButton(control) {
+        return control.tagName === 'BUTTON';
+      }
+
+      function applyToolbarItem(control, item) {
+        if (item.kind === 'label') {
+          control.textContent = item.text || '';
+          return;
+        }
+
+        control.disabled = !item.enabled;
+        if (item.kind === 'toggle') {
+          control.setAttribute('aria-checked', item.checked ? 'true' : 'false');
+        }
+
+        control.lastChild.textContent = item.text || '';
+      }
+
+      function createToolbarControl(item) {
+        if (item.kind === 'label') {
+          var label = document.createElement('span');
+          label.className = 'toolbar-item toolbar-label';
+          applyToolbarItem(label, item);
+          return label;
+        }
+
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'toolbar-item toolbar-' + (item.kind === 'toggle' ? 'toggle' : 'button');
+        button.tabIndex = -1;
+        if (item.kind === 'toggle') {
+          button.setAttribute('role', 'switch');
+          var box = document.createElement('span');
+          box.className = 'toolbar-box';
+          box.setAttribute('aria-hidden', 'true');
+          button.appendChild(box);
+        }
+
+        button.appendChild(document.createElement('span'));
+        applyToolbarItem(button, item);
+
+        // Pressing a control must not move the focus out of the terminal, or the next thing the
+        // user types would be swallowed by the toolbar instead of reaching the session.
+        button.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        button.addEventListener('click', function (e) { activateToolbarItem(item, e.detail > 0); });
+        button.addEventListener('keydown', toolbarKeyDown);
+        return button;
+      }
+
+      function renderToolbar(items) {
+        toolbarItems = items || [];
+        toolbarControls = [];
+        toolbar.textContent = '';
+        for (var i = 0; i < toolbarItems.length; i++) {
+          var control = createToolbarControl(toolbarItems[i]);
+          toolbarControls.push(control);
+          toolbar.appendChild(control);
+        }
+
+        updateToolbarTabStops();
+      }
+
+      // One tab stop for the whole toolbar, as a toolbar is meant to have: the arrow keys move
+      // between the controls once it has the focus.
+      function updateToolbarTabStops() {
+        var active = toolbar.contains(document.activeElement) ? document.activeElement : null;
+        var assigned = false;
+        for (var i = 0; i < toolbarControls.length; i++) {
+          var control = toolbarControls[i];
+          if (!isToolbarButton(control)) continue;
+          var stop = active ? control === active : !assigned && !control.disabled;
+          control.tabIndex = stop ? 0 : -1;
+          if (stop) assigned = true;
+        }
+      }
+
+      function activateToolbarItem(item, fromMouse) {
+        if (item.enabled === false) return;
+        if (item.kind === 'toggle') {
+          item.checked = !item.checked;
+          var index = toolbarItems.indexOf(item);
+          if (index >= 0) applyToolbarItem(toolbarControls[index], item);
+        }
+
+        post({ type: 'toolbar', id: item.id, checked: !!item.checked });
+        // A click leaves the keyboard where it was, in the terminal; a keyboard press keeps the
+        // focus on the control, so the user can press it again or move along the toolbar.
+        if (fromMouse) focusTerminal();
+      }
+
+      function focusToolbarControl(control) {
+        if (!control) return;
+        for (var i = 0; i < toolbarControls.length; i++) {
+          if (isToolbarButton(toolbarControls[i])) toolbarControls[i].tabIndex = -1;
+        }
+
+        control.tabIndex = 0;
+        control.focus();
+      }
+
+      function toolbarButtonAt(start, step) {
+        var count = toolbarControls.length;
+        for (var i = 0; i < count; i++) {
+          var index = ((start + i * step) % count + count) % count;
+          var control = toolbarControls[index];
+          if (isToolbarButton(control) && !control.disabled) return control;
+        }
+
+        return null;
+      }
+
+      function focusFirstToolbarControl() {
+        var control = toolbarButtonAt(0, 1);
+        if (control) focusToolbarControl(control);
+        return control != null;
+      }
+
+      function toolbarKeyDown(e) {
+        var index = toolbarControls.indexOf(e.currentTarget);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          focusToolbarControl(toolbarButtonAt(index + 1, 1));
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          focusToolbarControl(toolbarButtonAt(index - 1, -1));
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          focusToolbarControl(toolbarButtonAt(0, 1));
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          focusToolbarControl(toolbarButtonAt(toolbarControls.length - 1, -1));
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          focusTerminal();
+        }
+      }
+
+      // F6 moves the focus between the terminal and the toolbar, the way a focus group is
+      // reached in Windows applications, because the terminal itself consumes Tab.
+      document.addEventListener('keydown', function (e) {
+        if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        if (toolbar.contains(document.activeElement)) {
+          e.preventDefault();
+          focusTerminal();
+        } else if (focusFirstToolbarControl()) {
+          e.preventDefault();
+        }
+      }, true);
+
+      renderToolbar(config.toolbar || []);
+
       function copySelection() {
         if (!term.hasSelection()) return;
         post({ type: 'copy', data: term.getSelection() });
@@ -121,6 +447,8 @@
       term.attachCustomKeyEventHandler(function (e) {
         if (e.type !== 'keydown') return true;
         var key = e.key.toLowerCase();
+        // Handled above, for the toolbar, and never sent to the session.
+        if (key === 'f6' && toolbarControls.length > 0) return false;
         if (e.ctrlKey && !e.altKey && !e.metaKey) {
           if (key === 'c' && (e.shiftKey || term.hasSelection())) {
             e.preventDefault();
@@ -181,6 +509,7 @@
         }
 
         fitAddon.fit();
+        undoPageScroll();
         postReady();
       }
 
@@ -188,7 +517,7 @@
         if (readyPosted) return;
         readyPosted = true;
         post({ type: 'ready', cols: term.cols, rows: term.rows });
-        term.focus();
+        focusTerminal();
       }
 
       function scheduleFit(delay) {
@@ -249,9 +578,27 @@
           window.requestAnimationFrame(measure);
           return { cols: term.cols, rows: term.rows };
         },
-        refresh: function () { measure(); },
+        setToolbar: function (items) {
+          renderToolbar(items);
+          // The toolbar takes space from the terminal, so the terminal is measured again.
+          window.requestAnimationFrame(measure);
+        },
+        setToolbarItem: function (item) {
+          for (var i = 0; i < toolbarItems.length; i++) {
+            var existing = toolbarItems[i];
+            if (existing.id !== item.id) continue;
+            // Updated in place, because the handlers of the control hold this object.
+            existing.text = item.text;
+            existing.enabled = item.enabled;
+            existing.checked = item.checked;
+            applyToolbarItem(toolbarControls[i], existing);
+            updateToolbarTabStops();
+            return;
+          }
+        },
+        refresh: function () { measure(); undoPageScroll(); },
         paste: function (text) { term.paste(text); },
-        focus: function () { term.focus(); }
+        focus: function () { focusTerminal(); }
       };
 
       measure();

@@ -116,6 +116,15 @@ namespace Bonsai.ClaudeCode
             get { return lockFile.Path; }
         }
 
+        /// <summary>
+        /// Gets the number of clients which have finished connecting to the bridge, which is how
+        /// the panel knows a session has reached the editor.
+        /// </summary>
+        public int ConnectedClientCount
+        {
+            get { return host.InitializedClientCount; }
+        }
+
         static IdeWebSocketHost StartHost(string authToken, McpServerCore server)
         {
             // The ephemeral port is probed before HttpListener binds it, so another process can

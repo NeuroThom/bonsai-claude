@@ -1,6 +1,6 @@
 # Claude Code Plugin
 
-The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a `Claude Code` command to the `Tools` menu, which opens a Claude Code session in an editor tool window, docked along the bottom of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process.
+The `Bonsai.ClaudeCode` plugin lets you work with Claude Code without leaving the Bonsai editor. It adds a single `Claude Code` command to the `Tools` menu, which opens a Claude Code session in an editor tool window, docked along the bottom of the workflow by default. The session starts in the folder of the open workflow and connects to an IDE bridge hosted inside the editor, so Claude Code knows which workflow you are working on without any separate process. The panel carries a toolbar of its own, which is where you allow or refuse workflow edits and see what the session is attached to.
 
 > [!WARNING]
 > The plugin requires an editor built from the `editor-extensions` branch of the [NeuroThom/bonsai](https://github.com/NeuroThom/bonsai/tree/editor-extensions) fork, which adds the [editor plugin](editor-plugins.md) extension point and the services the panel uses. Released versions of Bonsai do not load it.
@@ -54,6 +54,26 @@ Select `Tools` > `Claude Code` in the editor. The `Claude Code` panel opens alon
 
 The session connects to the editor automatically. The input line then shows the active workflow, for example `In ticker.bonsai`, and the path of that workflow is attached to every prompt. You can refer to "this workflow" or "the open workflow" without naming the file. When you open another workflow, the context follows it.
 
+### The panel toolbar
+
+A strip above the terminal carries the controls the session needs, in the colors of the editor theme:
+
+- `Allow workflow edits`: the checkbox which lets Claude Code change the workflow you have open. See [Letting Claude Code edit the workflow](#letting-claude-code-edit-the-workflow) below.
+- `New session`: ends the session running in the panel and starts a fresh one in the same folder. Use it when a session has gone wrong, or after `/exit`.
+- `Interrupt`: sends the interrupt the keyboard sends with `Ctrl+C`, which stops Claude Code in the middle of what it is doing without ending the session.
+- The workflow the session is attached to, for example `ticker.bonsai`, followed by `selection shared` while the nodes you have selected are being sent as context. It names the same workflow and the same selection the session sees, so you can tell at a glance whether Claude Code is looking at what you are looking at. An untitled workflow reads `Untitled workflow`.
+- A status indicator: `Connected` once the session has reached the editor, `Busy` while it is writing to the terminal, which is what it does while it works, and `Disconnected` when no session is running or it has not reached the editor yet.
+
+Clicking a control never takes the keyboard away from the terminal, so you can press `Interrupt` and carry on typing. To reach the toolbar from the keyboard press `F6`, which moves the focus between the terminal and the toolbar; the arrow keys move along the toolbar, `Space` or `Enter` presses the control with the focus, and `Esc` returns to the terminal.
+
+### Letting Claude Code edit the workflow
+
+`Allow workflow edits` governs one thing: whether Claude Code may change the workflow you have open in this editor, through the live editing tools the bridge serves. While it is switched off, an attempted edit changes nothing and Claude Code is told that live editing is switched off and that you switch it on with this checkbox.
+
+It does not govern anything else. Claude Code can always read the workflow you have open, selection included, whether the box is ticked or not, because reading changes nothing. It also has no say over the files on disk: Claude Code edits a `.bonsai` file with its ordinary file tools the same way it edits any other file in the folder, and the usual Claude Code permission prompts, not this checkbox, decide whether it may.
+
+The checkbox is ticked the first time you open the panel in an editor, so the tools work without a detour, and it shows the state the editor really holds whenever the panel is shown. Unticking it takes effect at once. The choice belongs to the editor window rather than to the panel, so it survives closing and reopening the panel, and never survives restarting the editor: every editor starts again with edits allowed from the first time its panel is opened.
+
 ### Selecting nodes
 
 Select one or more nodes in the editor, and the workflow XML of those nodes is attached to your next prompt, the way selected text is in VS Code. The input line shows the number of lines of that XML instead of the file name, for example `19 lines selected` for a `Timer` connected to a `PublishSubject`. You can then ask about "the selected nodes" or "this part of the workflow", or ask Claude Code to change them.
@@ -64,7 +84,7 @@ The context is updated when the selection has settled for about 300 milliseconds
 
 Claude Code can also read the selection with the `getCurrentSelection` and `getLatestSelection` IDE tools, which return the same XML.
 
-The panel follows the editor theme. Selecting `Tools` > `Dark Theme` switches both the tool window caption and the terminal colors.
+The panel follows the editor theme. Selecting `Tools` > `Dark Theme` switches the tool window caption, the toolbar and the terminal colors together, and the session keeps running across the switch.
 
 If the `bonsai` tool server is registered, the session can also call the Bonsai tools:
 
@@ -91,6 +111,7 @@ The panel starts Claude Code with `CLAUDE_CODE_SSE_PORT` set to the port of the 
 - Opening a workflow whose saved editor layout does not include the panel hides the panel. Select `Tools` > `Claude Code` to show it again; the session keeps running.
 - Changes Claude Code makes to the workflow file are not reloaded into the editor automatically. Reopen the workflow to see them.
 - Editors without the tool window service show the session in a separate window owned by the editor instead of a docked panel, and editors without the theme service always use the dark terminal colors.
+- Editors without the workflow editing service cannot serve the live editing tools at all, so the toolbar of such an editor has no `Allow workflow edits` checkbox.
 
 ## Roadmap
 

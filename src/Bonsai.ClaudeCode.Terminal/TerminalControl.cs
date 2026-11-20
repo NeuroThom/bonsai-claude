@@ -33,15 +33,19 @@ namespace Bonsai.ClaudeCode.Terminal
         const int DefaultScrollback = 5000;
         const int RefreshInterval = 50;
         static readonly object ExitedEvent = new object();
+        static readonly object OutputWrittenEvent = new object();
+        static readonly object ToolbarItemActivatedEvent = new object();
 
         readonly System.Windows.Forms.Timer refreshTimer;
         readonly WebView2 webView;
         readonly LinkLabel messageLabel;
         readonly object outputLock = new object();
         readonly MemoryStream pendingOutput = new MemoryStream();
+        readonly List<TerminalToolbarItem> toolbarItems = new List<TerminalToolbarItem>();
         bool flushScheduled;
         TerminalTheme theme = TerminalTheme.Dark;
         bool themeChangedBeforeReady;
+        bool toolbarChangedBeforeReady;
         bool initializing;
         bool pageReady;
         int columns = 80;
@@ -82,6 +86,27 @@ namespace Bonsai.ClaudeCode.Terminal
         {
             add { Events.AddHandler(ExitedEvent, value); }
             remove { Events.RemoveHandler(ExitedEvent, value); }
+        }
+
+        /// <summary>
+        /// Occurs when output from the process is written to the terminal, once for each batch of
+        /// output. The event is raised on the user interface thread and tells the host that the
+        /// process is producing output, without carrying the output itself.
+        /// </summary>
+        public event EventHandler OutputWritten
+        {
+            add { Events.AddHandler(OutputWrittenEvent, value); }
+            remove { Events.RemoveHandler(OutputWrittenEvent, value); }
+        }
+
+        /// <summary>
+        /// Occurs when the user activates a toolbar item, by clicking it or by pressing it with
+        /// the keyboard. The event is raised on the user interface thread.
+        /// </summary>
+        public event EventHandler<TerminalToolbarItemEventArgs> ToolbarItemActivated
+        {
+            add { Events.AddHandler(ToolbarItemActivatedEvent, value); }
+            remove { Events.RemoveHandler(ToolbarItemActivatedEvent, value); }
         }
 
         /// <summary>
@@ -225,6 +250,54 @@ namespace Bonsai.ClaudeCode.Terminal
         }
 
         /// <summary>
+        /// Replaces the toolbar shown above the terminal, live if it is already showing. An empty
+        /// list, which is what a terminal starts with, leaves no toolbar and no space for one.
+        /// </summary>
+        /// <param name="items">The items to show, in the order they are shown in.</param>
+        public void SetToolbar(IEnumerable<TerminalToolbarItem> items)
+        {
+            if (items == null) throw new ArgumentNullException(nameof(items));
+            toolbarItems.Clear();
+            foreach (var item in items)
+            {
+                if (item == null)
+                {
+                    throw new ArgumentException("A toolbar item cannot be null.", nameof(items));
+                }
+
+                toolbarItems.Add(item.Clone());
+            }
+
+            if (pageReady)
+            {
+                ExecuteScript("window.terminalHost.setToolbar(" + TerminalToolbarItem.ToJson(toolbarItems) + ")");
+            }
+            else toolbarChangedBeforeReady = true;
+        }
+
+        /// <summary>
+        /// Updates the state of one toolbar item, found by its identifier, live if the toolbar is
+        /// already showing. The item keeps its place, and a focused item keeps the focus.
+        /// </summary>
+        /// <param name="item">The new state of the item.</param>
+        public void SetToolbarItem(TerminalToolbarItem item)
+        {
+            if (item == null) throw new ArgumentNullException(nameof(item));
+            var index = IndexOfToolbarItem(item.Id);
+            if (index < 0)
+            {
+                throw new ArgumentException("The toolbar has no item with this identifier.", nameof(item));
+            }
+
+            toolbarItems[index] = item.Clone();
+            if (pageReady)
+            {
+                ExecuteScript("window.terminalHost.setToolbarItem(" + toolbarItems[index].ToJson() + ")");
+            }
+            else toolbarChangedBeforeReady = true;
+        }
+
+        /// <summary>
         /// Moves the keyboard focus into the terminal.
         /// </summary>
         public void FocusTerminal()
@@ -285,6 +358,24 @@ namespace Bonsai.ClaudeCode.Terminal
         protected virtual void OnExited(EventArgs e)
         {
             (Events[ExitedEvent] as EventHandler)?.Invoke(this, e);
+        }
+
+        /// <summary>
+        /// Raises the <see cref="OutputWritten"/> event.
+        /// </summary>
+        /// <param name="e">An <see cref="EventArgs"/> that contains the event data.</param>
+        protected virtual void OnOutputWritten(EventArgs e)
+        {
+            (Events[OutputWrittenEvent] as EventHandler)?.Invoke(this, e);
+        }
+
+        /// <summary>
+        /// Raises the <see cref="ToolbarItemActivated"/> event.
+        /// </summary>
+        /// <param name="e">A <see cref="TerminalToolbarItemEventArgs"/> that contains the event data.</param>
+        protected virtual void OnToolbarItemActivated(TerminalToolbarItemEventArgs e)
+        {
+            (Events[ToolbarItemActivatedEvent] as EventHandler<TerminalToolbarItemEventArgs>)?.Invoke(this, e);
         }
 
         /// <inheritdoc/>
@@ -357,6 +448,7 @@ namespace Bonsai.ClaudeCode.Terminal
             await core.AddScriptToExecuteOnDocumentCreatedAsync(CreateConfigurationScript());
             if (IsDisposed) return;
             themeChangedBeforeReady = false;
+            toolbarChangedBeforeReady = false;
             core.Navigate("https://" + VirtualHostName + "/index.html");
         }
 
@@ -365,6 +457,10 @@ namespace Bonsai.ClaudeCode.Terminal
             var script = new StringBuilder();
             script.Append("window.terminalHostConfig = {");
             script.Append("\"options\":").Append(theme.ToJson()).Append(',');
+            // The toolbar is part of the configuration, rather than pushed once the page is ready,
+            // so the terminal is measured with the toolbar already taking its space and the
+            // pseudoconsole is created with the size the user ends up seeing.
+            script.Append("\"toolbar\":").Append(TerminalToolbarItem.ToJson(toolbarItems)).Append(',');
             script.Append("\"scrollback\":").Append(Scrollback.ToString(CultureInfo.InvariantCulture)).Append(',');
             script.Append("\"windowsBuild\":").Append(GetWindowsBuildNumber().ToString(CultureInfo.InvariantCulture));
             script.Append("};");
@@ -394,6 +490,12 @@ namespace Bonsai.ClaudeCode.Terminal
                     {
                         themeChangedBeforeReady = false;
                         ApplyTheme(theme);
+                    }
+
+                    if (toolbarChangedBeforeReady)
+                    {
+                        toolbarChangedBeforeReady = false;
+                        SetToolbar(toolbarItems.ToArray());
                     }
 
                     if (pendingStart != null) StartPendingProcess();
@@ -426,7 +528,33 @@ namespace Bonsai.ClaudeCode.Terminal
                 case "openLink":
                     OpenLink(message.Uri);
                     break;
+                case "toolbar":
+                    ActivateToolbarItem(message.Id, message.Checked);
+                    break;
             }
+        }
+
+        void ActivateToolbarItem(string id, bool isChecked)
+        {
+            var index = IndexOfToolbarItem(id);
+            if (index < 0) return;
+            // The page flips a toggle before it reports it, so the host copy follows it; the host
+            // can still overrule the new state by calling SetToolbarItem from the event.
+            toolbarItems[index].Checked = isChecked;
+            OnToolbarItemActivated(new TerminalToolbarItemEventArgs(id, isChecked));
+        }
+
+        int IndexOfToolbarItem(string id)
+        {
+            for (int i = 0; i < toolbarItems.Count; i++)
+            {
+                if (string.Equals(toolbarItems[i].Id, id, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         void CoreWebView2_NavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
@@ -584,6 +712,7 @@ namespace Bonsai.ClaudeCode.Terminal
             if (data.Length > 0 && pageReady && webView.CoreWebView2 != null)
             {
                 webView.CoreWebView2.PostWebMessageAsString(Convert.ToBase64String(data));
+                OnOutputWritten(EventArgs.Empty);
             }
         }
 

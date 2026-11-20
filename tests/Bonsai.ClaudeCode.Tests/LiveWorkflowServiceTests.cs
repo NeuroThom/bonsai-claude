@@ -478,7 +478,7 @@ namespace Bonsai.ClaudeCode.Tests
             var error = Refused(() => Edit("{\"edits\":[{\"kind\":\"createNode\",\"operator\":\"Delay\"}]}"));
 
             Assert.Contains("live editing is switched off in the editor", error.Message);
-            Assert.Contains("Tools then Claude Code then Allow workflow edits", error.Message);
+            Assert.Contains("Allow workflow edits checkbox in the Claude Code panel", error.Message);
             Assert.Empty(editing.Calls);
         }
 

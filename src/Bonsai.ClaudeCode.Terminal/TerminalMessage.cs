@@ -28,6 +28,12 @@ namespace Bonsai.ClaudeCode.Terminal
         [DataMember(Name = "uri")]
         public string Uri { get; set; }
 
+        [DataMember(Name = "id")]
+        public string Id { get; set; }
+
+        [DataMember(Name = "checked")]
+        public bool Checked { get; set; }
+
         public static TerminalMessage Parse(string json)
         {
             using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
