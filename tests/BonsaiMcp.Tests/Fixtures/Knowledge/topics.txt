@@ -1,7 +1,7 @@
-bonsai knowledge: 93 entries, 34 topics. Query any of these words, an entry id such as RT1, or free text.
-topics: cli (5), csharp (3), data-types (2), devices (5), editing (2), editor (13),
-environment (10), errors (19), extensions (13), git (3), graph (4), harp (16), headless (4),
-includes (9), layout (3), logging (6), mapping (5), namespaces (5), operators (5), packages (21),
-paths (2), performance (2), properties (8), scheduling (6), scope (3), serialization (6),
-sgen (1), sinks (4), subjects (8), subscription (2), timestamps (4), timing (8), versions (14),
-xml (19)
+bonsai knowledge: 100 entries, 35 topics. Query any of these words, an entry id such as RT1, or free text.
+topics: cli (7), csharp (3), data-types (2), devices (5), editing (2), editor (15),
+environment (10), errors (21), extensions (13), git (3), graph (4), gui (4), harp (16),
+headless (9), includes (9), layout (7), logging (6), mapping (7), namespaces (5), operators (8),
+packages (21), paths (2), performance (2), properties (9), scheduling (6), scope (3),
+serialization (6), sgen (1), sinks (4), subjects (8), subscription (2), timestamps (4),
+timing (8), versions (14), xml (19)

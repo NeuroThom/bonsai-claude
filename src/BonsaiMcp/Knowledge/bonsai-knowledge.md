@@ -484,6 +484,65 @@ until subscribe, so a build needs no hardware. A headless WorkflowBuildException
 disabling nodes to bisect is unreliable (see ED7).
 source: BuildContext.cs:50-72
 
+## ED13
+tags: layout, headless, cli, errors
+A layout entry that does not name a visualizer is dropped without any message. Only a WindowSettings
+element carrying VisualizerTypeName is kept, so a hand written <WindowSettings Index="9" /> runs
+cleanly under --no-editor and opens no window. Give it the root node position as Index and a type such
+as Bonsai.Design.ObjectTextVisualizer for plain values. Visible defaults to true, Size and Location
+are optional, and the window title is the node name.
+source: VisualizerLayoutMap.cs:194-208 at tag 2.9.3; run on the 42.42.42 fork build, 2026-11-26
+
+## ED14
+tags: layout, headless, editor, operators
+Since 2.9.0 the VisualizerWindow operator in Bonsai.Design stores a window request in the workflow
+itself. Wire it downstream of the operator to display and the window opens at start, titled with its
+Text, with optional Visible, Location, Size, WindowState and VisualizerType. Its presence alone makes a
+--no-editor run open windows and a tray icon with no layout file, so prefer it to a layout sidecar
+when a window must travel with the workflow.
+source: VisualizerWindow.cs, WorkflowRunner.cs:188-189 at tag 2.9.3; run on the 42.42.42 fork build, 2026-11-26
+
+## ED16
+tags: headless, cli, layout
+Closing the last visualizer window does not end a --no-editor run. The process pair stays alive on its
+tray icon and keeps any hardware it holds, so a script that only closes windows leaks runs. Use Stop on
+the tray icon, or stop both the bootstrapper and its child by pid.
+source: run on the 42.42.42 fork build, 2026-11-26
+
+## GUI1
+tags: gui, operators, properties, mapping
+Bonsai.Gui control builders such as ButtonBuilder and LabelBuilder are sources with no data input.
+Their Text, Enabled, Visible and Font are driven only through a PropertyMapping and update the live
+control. A button emits a string on each click and the value is its Name, not its Text. Labels and
+panels never emit, so nothing wired downstream of them ever fires.
+source: Bonsai.Gui 0.2.0 ControlBuilderBase.cs, ButtonBuilder.cs, ButtonVisualizer.cs; run 2026-11-26
+
+## GUI2
+tags: gui, operators, layout, mapping
+To compose a panel, send each child control through its own VisualizerMapping into a
+TableLayoutPanelBuilder. The input index picks the cell: column is index modulo ColumnCount and row is
+index divided by ColumnCount. CellSpans do not move later children, so a full width item above a row
+of items needs a one column outer panel holding an inner multi column panel. A VisualizerWindow
+downstream of the outer panel opens everything as one window.
+source: Bonsai.Gui 0.2.0 TableLayoutPanelVisualizer.AddControl; VisualizerMappingBuilder.cs; run 2026-11-26
+
+## GUI3
+tags: gui, headless, errors
+A Bonsai.Gui button only emits while its visualizer is loaded, because the click handler is attached
+when the control is created. In a --no-editor run with no VisualizerWindow and no layout the buttons
+do not exist, no click ever arrives and the workflow stays silent without any error. Put a
+VisualizerWindow downstream of the panel so the controls open with the run.
+source: Bonsai.Gui 0.2.0 ButtonVisualizer.cs CreateControl; run 2026-11-26
+
+## GUI4
+tags: gui, headless, editor
+To drive Bonsai.Gui controls from a script without keyboard or mouse input, do not rely on the UI
+Automation Invoke pattern: the WinForms buttons usually appear as Pane elements with no patterns and a
+window handle as AutomationId. Find a control by its Name, press it through the MSAA default action
+(AccessibleObjectFromWindow, then accDoDefaultAction), and read a label through its Name. The press
+does not take the foreground.
+source: runs on the 42.42.42 fork build with Bonsai.Gui 0.2.0, PowerShell 5.1 and 7.6, 2026-11-26
+
 ## RT1
 tags: subjects, scope, errors
 GroupWorkflow and IncludeWorkflow do not scope subjects, while Defer, SelectMany, CreateObservable and
