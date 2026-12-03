@@ -1,0 +1,5 @@
+bonsai knowledge: 1 of 1 entries matching "repeated sections", best first.
+
+INC8 [includes, extensions, editor, mapping]
+When a workflow has repeated sections, propose saving one copy as a reusable workflow with saveAsWorkflow and including it in place of the other copies, and make the change only after the user agrees. In editWorkflow, group one copy, then saveAsWorkflow the group with a name: that writes Extensions\Name.bonsai, as the editor's Save As Extension command does, and replaces the group with an IncludeWorkflow node. Delete each other copy, createInclude the same path in its place and reconnect it. Externalized properties become include properties, so values that differ between copies become per node overrides. Set the overrides in a later editWorkflow call. Includes do not scope subjects (INC4).
+source: EditorForm.cs SaveWorkflowExtension; WorkflowEditingService.cs SaveAsWorkflow

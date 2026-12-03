@@ -1,6 +1,5 @@
-Bonsai primer. These apply to every Bonsai task. Call getBonsaiKnowledge with a query for anything
-more specific: roughly 90 verified entries cover XML, includes, subjects, mappings, sinks, script
-extensions, packages, the editor and Harp.
+Bonsai primer. These apply to every Bonsai task. Query getBonsaiKnowledge for anything more
+specific.
 
 The file. A workflow is XML: a root <WorkflowBuilder Version="..."
 xmlns="https://bonsai-rx.org/2018/workflow"> holding <Workflow><Nodes>...</Nodes>
@@ -22,10 +21,16 @@ string interpolation, no ?., no nameof, no out var, no expression bodied members
 matching. Errors go to stderr only and the node becomes a placeholder.
 
 Includes. IncludeWorkflow paths resolve against the top level workflow's folder at every depth, with
-no search path. Never open an included file on its own to check it.
+no search path. Never open an included file on its own to check it. For repeated sections, offer to
+save one copy with saveAsWorkflow and include it in place of the others, only once the user agrees.
 
 Scope. GroupWorkflow and IncludeWorkflow do not scope subjects. Defer, SelectMany and
 CreateObservable do.
+
+Missing packages. Never write an operator the catalogue lacks from memory. Find its package with
+getBonsaiKnowledge, tell the user which package is missing and why, and ask before installing.
+Once they agree, call installPackage. With no editor running, ask them to use Tools, Manage Packages,
+and wait.
 
 Opening is not passing. Unknown property elements are ignored silently and unresolvable types become
 placeholders, so a file that loads can still be wrong: build it. Values are invariant culture,

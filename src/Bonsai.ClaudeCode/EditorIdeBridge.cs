@@ -61,7 +61,7 @@ namespace Bonsai.ClaudeCode
         public EditorIdeBridge(Form editorForm, IReadOnlyList<ToolDefinition> liveTools = null)
         {
             this.editorForm = editorForm ?? throw new ArgumentNullException(nameof(editorForm));
-            state = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
+            state = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory, SessionDirectory.Resolve());
 
             var registry = new ToolRegistry();
             registry.AddRange(EditorIdeTools.Create(() => state, () => selectionText));
@@ -195,7 +195,7 @@ namespace Bonsai.ClaudeCode
 
         void EditorForm_TextChanged(object sender, EventArgs e)
         {
-            var current = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
+            var current = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory, SessionDirectory.Resolve());
             state = current;
             var foldersChanged = !current.HasSameWorkspaceFolders(writtenState);
             if (foldersChanged)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -395,9 +396,52 @@ namespace Bonsai.ClaudeCode
                 case LiveWorkflowContract.EditKinds.Disable:
                     editingService.Disable(new[] { Node(edit.Target, aliases) });
                     break;
+                case LiveWorkflowContract.EditKinds.SaveAsWorkflow:
+                    ApplySaveAsWorkflow(edit, aliases, created);
+                    break;
                 default:
                     throw Unknown(edit);
             }
+        }
+
+        /// <summary>
+        /// Saves a group as a workflow file and records the include node which replaces it. When the
+        /// group was named by an alias, the alias moves to the include node, because the group it
+        /// named is gone and the include is what a later edit of the batch means by it.
+        /// </summary>
+        void ApplySaveAsWorkflow(
+            WorkflowEdit edit,
+            Dictionary<string, ExpressionBuilder> aliases,
+            List<ExpressionBuilder> created)
+        {
+            string nodePath;
+            try
+            {
+                nodePath = SaveAsWorkflow(Node(edit.Target, aliases), edit.Name, edit.Overwrite);
+            }
+            catch (MissingMethodException)
+            {
+                throw new ToolException(
+                    "edit " + edit.Index + " is a " + LiveWorkflowContract.EditKinds.SaveAsWorkflow
+                    + ", which this Bonsai editor is too old to apply; nothing was changed. Ask the user "
+                    + "to save the group with the editor's Save As Extension command instead");
+            }
+
+            var builder = Record(edit, nodePath, aliases, created);
+            if (LiveWorkflowContract.IsAlias(edit.Target))
+            {
+                aliases[LiveWorkflowContract.AliasName(edit.Target)] = builder;
+            }
+        }
+
+        /// <summary>
+        /// Calls the editor in a method of its own, so that an editor whose editing service has no
+        /// such method fails when this method is compiled, inside the caller's error handling.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        string SaveAsWorkflow(string nodePath, string name, bool overwrite)
+        {
+            return editingService.SaveAsWorkflow(nodePath, name, overwrite);
         }
 
         /// <summary>
@@ -795,6 +839,7 @@ namespace Bonsai.ClaudeCode
             public string Target;
             public string[] Targets;
             public string Value;
+            public bool Overwrite;
         }
 
         static List<WorkflowEdit> ParseEdits(JsonElement? arguments)
@@ -844,6 +889,7 @@ namespace Bonsai.ClaudeCode
                 Target = Text(element, LiveWorkflowContract.EditProperties.Target),
                 Targets = Texts(element, LiveWorkflowContract.EditProperties.Targets),
                 Value = Text(element, LiveWorkflowContract.EditProperties.Value),
+                Overwrite = Flag(element, LiveWorkflowContract.EditProperties.Overwrite),
             };
             if (string.IsNullOrEmpty(edit.Kind))
             {
@@ -884,6 +930,8 @@ namespace Bonsai.ClaudeCode
                     };
                 case LiveWorkflowContract.EditKinds.Group:
                     return new[] { LiveWorkflowContract.EditProperties.Targets };
+                case LiveWorkflowContract.EditKinds.SaveAsWorkflow:
+                    return new[] { LiveWorkflowContract.EditProperties.Target, LiveWorkflowContract.EditProperties.Name };
                 case LiveWorkflowContract.EditKinds.Delete:
                 case LiveWorkflowContract.EditKinds.Ungroup:
                 case LiveWorkflowContract.EditKinds.Enable:

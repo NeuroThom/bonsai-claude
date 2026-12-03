@@ -23,6 +23,7 @@ sealed class BonsaiTools
     readonly Func<IReadOnlyList<EditorInfo>> snapshot;
     readonly CatalogueCache cache = new();
     readonly LiveWorkflowTools live;
+    readonly InstallPackageTool install;
 
     /// <summary>
     /// <paramref name="snapshot"/> supplies the current editors; pass <see cref="EditorMonitor.Refresh"/>
@@ -33,7 +34,9 @@ sealed class BonsaiTools
     public BonsaiTools(Func<IReadOnlyList<EditorInfo>>? snapshot = null, BridgeLocator? bridges = null)
     {
         this.snapshot = snapshot ?? EditorDetector.Snapshot;
-        live = new LiveWorkflowTools(bridges ?? new BridgeLocator(this.snapshot));
+        var locator = bridges ?? new BridgeLocator(this.snapshot);
+        live = new LiveWorkflowTools(locator);
+        install = new InstallPackageTool(locator);
     }
 
     public IEnumerable<ToolDefinition> CreateAll()
@@ -70,6 +73,7 @@ sealed class BonsaiTools
             Handler = GetWorkflowAsync,
         };
         yield return live.CreateEditWorkflow();
+        yield return install.Create();
         yield return new ToolDefinition
         {
             Name = "getOperatorCatalogue",

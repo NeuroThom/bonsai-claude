@@ -1,4 +1,4 @@
-bonsai knowledge: 5 of 11 entries matching "subject scope", best first. Narrow the query or raise limit for the rest.
+bonsai knowledge: 5 of 14 entries matching "subject scope", best first. Narrow the query or raise limit for the rest.
 
 INC4 [includes, subjects, scope]
 Includes do not scope subjects. Two instances of an include that declares a subject collide with "A variable with the specified name 'X' already exists", and an include can see its includer's subjects. Wrap a reusable include's body in Defer so each invocation gets its own copy.

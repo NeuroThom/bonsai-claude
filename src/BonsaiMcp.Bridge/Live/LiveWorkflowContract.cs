@@ -192,6 +192,16 @@ public static class LiveWorkflowContract
         /// <summary>Disables a node. Needs <see cref="EditProperties.Target"/>.</summary>
         public const string Disable = "disable";
 
+        /// <summary>
+        /// Saves a group node as <c>Extensions\name.bonsai</c> in the project and replaces the group
+        /// with an <c>IncludeWorkflow</c> node for that file, the way the editor's save as extension
+        /// command does. Needs <see cref="EditProperties.Target"/> and <see cref="EditProperties.Name"/>,
+        /// and takes <see cref="EditProperties.Overwrite"/>. An editor that predates this kind refuses it
+        /// with a message naming the kind, which is why it was added without a new
+        /// <see cref="LiveProtocol.ProtocolVersion"/>.
+        /// </summary>
+        public const string SaveAsWorkflow = "saveAsWorkflow";
+
         /// <summary>Every kind, in the order they are documented to the model.</summary>
         public static readonly string[] All =
         [
@@ -206,6 +216,7 @@ public static class LiveWorkflowContract
             Ungroup,
             Enable,
             Disable,
+            SaveAsWorkflow,
         ];
     }
 
@@ -236,8 +247,17 @@ public static class LiveWorkflowContract
         /// <summary>The workflow an <c>IncludeWorkflow</c> node points at.</summary>
         public const string Path = "path";
 
-        /// <summary>A subject name, a property name or the name to give a group, depending on the kind.</summary>
+        /// <summary>
+        /// A subject name, a property name, the name to give a group or the file name to save a group
+        /// as, depending on the kind.
+        /// </summary>
         public const string Name = "name";
+
+        /// <summary>
+        /// With <see cref="EditKinds.SaveAsWorkflow"/>, true replaces a file of the same name that
+        /// already exists. False by default, which refuses the edit instead.
+        /// </summary>
+        public const string Overwrite = "overwrite";
 
         /// <summary>Which end of a subject to create, one of <see cref="SubjectModes"/>.</summary>
         public const string Mode = "mode";

@@ -104,7 +104,7 @@ public class McpServerTests
         var tools = responses[1].GetProperty("result").GetProperty("tools");
         var names = tools.EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
         Assert.Equal(
-            new[] { "getBonsaiKnowledge", "getOpenWorkflows", "getWorkflow", "editWorkflow", "getOperatorCatalogue", "getOperator", "openFile" },
+            new[] { "getBonsaiKnowledge", "getOpenWorkflows", "getWorkflow", "editWorkflow", "installPackage", "getOperatorCatalogue", "getOperator", "openFile" },
             names);
         foreach (var tool in tools.EnumerateArray())
         {

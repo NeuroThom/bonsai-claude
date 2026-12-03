@@ -1,4 +1,4 @@
-bonsai knowledge: 5 of 28 entries matching "C# 5 in a script extension", best first. Narrow the query or raise limit for the rest.
+bonsai knowledge: 5 of 33 entries matching "C# 5 in a script extension", best first. Narrow the query or raise limit for the rest.
 
 EXT1 [extensions, csharp, errors]
 Bonsai compiles script extensions, which are Extensions/*.cs, with the CodeDOM C# 5 compiler in every release up to 2.9.3, not with Roslyn. String interpolation, ?. and ?[], nameof, expression bodied members, auto property initializers, out var, using var and pattern matching all fail at load with CS1056, CS1002 and friends. Write C# 5 only: string.Format instead of interpolation, an explicit null check instead of ?., and `as` plus a null test instead of `is T x`.

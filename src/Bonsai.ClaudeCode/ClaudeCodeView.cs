@@ -37,6 +37,8 @@ namespace Bonsai.ClaudeCode
         readonly Timer statusTimer;
         int lastOutputTicks;
         bool sessionActive;
+        string sessionId;
+        string sessionFolder;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ClaudeCodeView"/> class, using the dark
@@ -87,11 +89,43 @@ namespace Bonsai.ClaudeCode
         }
 
         /// <summary>
-        /// Starts a Claude Code session in the current directory of the editor, which is the
-        /// folder of the open workflow. The session is pointed at the editor IDE bridge so it
-        /// connects automatically. Any session already running in the panel is replaced.
+        /// Gets the id of the conversation the panel started last, or <see langword="null"/> if
+        /// it has not started one.
+        /// </summary>
+        public string SessionId
+        {
+            get { return sessionId; }
+        }
+
+        /// <summary>
+        /// Gets the folder the panel started its last session in, or <see langword="null"/> if
+        /// it has not started one.
+        /// </summary>
+        public string SessionFolder
+        {
+            get { return sessionFolder; }
+        }
+
+        /// <summary>
+        /// Starts a new Claude Code conversation. See <see cref="StartSession(string)"/>.
         /// </summary>
         public void StartSession()
+        {
+            StartSession(null);
+        }
+
+        /// <summary>
+        /// Starts a Claude Code session in the current directory of the editor, which is the
+        /// folder of the open workflow, or in the environment root while the editor has no
+        /// workflow folder yet (see <see cref="SessionDirectory"/>). The session is pointed at the
+        /// editor IDE bridge so it connects automatically. Any session already running in the
+        /// panel is replaced.
+        /// </summary>
+        /// <param name="resumeSessionId">
+        /// The id of a conversation to resume, which is the one the panel was running before the
+        /// editor restarted, or <see langword="null"/> to start a new conversation with a new id.
+        /// </param>
+        public void StartSession(string resumeSessionId)
         {
             var claudePath = ClaudeLocator.FindClaude();
             if (claudePath == null)
@@ -121,10 +155,15 @@ namespace Bonsai.ClaudeCode
 
             messageLabel.Visible = false;
             terminal.Visible = true;
-            var workingDirectory = Environment.CurrentDirectory;
-            var arguments = ClaudeSessionOptions.BuildArguments(workingDirectory);
+            var workingDirectory = SessionDirectory.Resolve();
+            var resume = !string.IsNullOrEmpty(resumeSessionId);
+            var id = resume ? resumeSessionId : SessionRestart.NewSessionId();
+            var arguments = ClaudeSessionOptions.WithSession(
+                ClaudeSessionOptions.BuildArguments(workingDirectory), id, resume);
             terminal.StartProcess(claudePath, arguments, workingDirectory, environment);
             sessionActive = true;
+            sessionId = id;
+            sessionFolder = workingDirectory;
         }
 
         /// <summary>

@@ -170,6 +170,34 @@ namespace Bonsai.ClaudeCode
         }
 
         /// <summary>
+        /// Adds the conversation id to a command line, right after <see cref="IdeArgument"/>, so
+        /// it never follows an option which takes a list of values.
+        /// </summary>
+        /// <param name="arguments">The command line built by <see cref="BuildArguments(string)"/>.</param>
+        /// <param name="sessionId">The id of the conversation, or null to leave the line as it is.</param>
+        /// <param name="resume">
+        /// <see langword="true"/> to resume the conversation with that id;
+        /// <see langword="false"/> to start a new conversation under that id.
+        /// </param>
+        public static string WithSession(string arguments, string sessionId, bool resume)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return arguments;
+            }
+
+            var session = (resume ? "--resume " : "--session-id ") + sessionId;
+            if (string.IsNullOrEmpty(arguments))
+            {
+                return session;
+            }
+
+            return arguments.StartsWith(IdeArgument, StringComparison.Ordinal)
+                ? IdeArgument + " " + session + arguments.Substring(IdeArgument.Length)
+                : session + " " + arguments;
+        }
+
+        /// <summary>
         /// The folder the session files are written to, one per editor process so two editors
         /// never overwrite each other's files while their sessions are starting.
         /// </summary>

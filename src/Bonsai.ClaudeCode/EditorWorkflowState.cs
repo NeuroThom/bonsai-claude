@@ -19,7 +19,7 @@ namespace Bonsai.ClaudeCode
             @"^(?<name>.+?)(?<dirty>\*)?(?<running> \(Running\))?(?<suffix> - Bonsai)?(?: \[(?<kind>[^\]]+)\])?$",
             RegexOptions.CultureInvariant);
 
-        EditorWorkflowState(string directory, string fileName, bool isDirty, bool isRunning)
+        EditorWorkflowState(string directory, string fileName, bool isDirty, bool isRunning, string sessionDirectory)
         {
             Directory = directory;
             FileName = fileName;
@@ -32,6 +32,14 @@ namespace Bonsai.ClaudeCode
             if (gitRoot != null && !string.Equals(gitRoot, directory, StringComparison.OrdinalIgnoreCase))
             {
                 folders.Add(gitRoot);
+            }
+
+            // The panel session can start somewhere other than the workflow folder, and Claude
+            // Code connects only to an IDE whose workspace holds the folder it runs in.
+            if (!string.IsNullOrEmpty(sessionDirectory) &&
+                !folders.Exists(folder => string.Equals(folder, sessionDirectory, StringComparison.OrdinalIgnoreCase)))
+            {
+                folders.Add(sessionDirectory);
             }
 
             WorkspaceFolders = folders.AsReadOnly();
@@ -78,17 +86,33 @@ namespace Bonsai.ClaudeCode
         /// <returns>The snapshot of the open workflow.</returns>
         public static EditorWorkflowState FromTitle(string title, string directory)
         {
+            return FromTitle(title, directory, null);
+        }
+
+        /// <summary>
+        /// Creates a snapshot from the editor window title and the editor working directory,
+        /// advertising the folder the panel session runs in as a workspace folder as well.
+        /// </summary>
+        /// <param name="title">The text of the editor main window.</param>
+        /// <param name="directory">The working directory of the editor process.</param>
+        /// <param name="sessionDirectory">
+        /// The folder the panel starts Claude Code in, or <see langword="null"/> to advertise the
+        /// workflow folder alone.
+        /// </param>
+        /// <returns>The snapshot of the open workflow.</returns>
+        public static EditorWorkflowState FromTitle(string title, string directory, string sessionDirectory)
+        {
             var match = TitleGrammar.Match(title ?? string.Empty);
             if (!match.Success)
             {
-                return new EditorWorkflowState(directory, null, false, false);
+                return new EditorWorkflowState(directory, null, false, false, sessionDirectory);
             }
 
             var name = match.Groups["name"].Value;
             var isDirty = match.Groups["dirty"].Success;
             var isRunning = match.Groups["running"].Success;
             var hasFile = match.Groups["suffix"].Success && name != ProductName;
-            return new EditorWorkflowState(directory, hasFile ? name : null, isDirty, isRunning);
+            return new EditorWorkflowState(directory, hasFile ? name : null, isDirty, isRunning, sessionDirectory);
         }
 
         /// <summary>

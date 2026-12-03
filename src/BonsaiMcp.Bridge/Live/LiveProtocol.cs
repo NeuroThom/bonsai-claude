@@ -38,6 +38,12 @@ public static class LiveProtocol
     /// <summary>The tool that applies an edit to the workflow the editor has open.</summary>
     public const string EditWorkflowTool = "editWorkflow";
 
+    /// <summary>
+    /// The tool that asks the user to install a package into the environment of the editor, which
+    /// then restarts. Its shapes are in <see cref="PackageInstallContract"/>.
+    /// </summary>
+    public const string InstallPackageTool = "installPackage";
+
     /// <summary>The JSON property names of the endpoint file an editor writes to advertise itself.</summary>
     public static class EndpointProperties
     {

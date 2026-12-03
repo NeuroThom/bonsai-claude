@@ -44,6 +44,8 @@ public class KnowledgeGoldenTests
     [InlineData("csvwriter-path", "csvwriter file path")]
     [InlineData("extensions-csharp", "C# 5 in a script extension")]
     [InlineData("include-not-found", "the specified workflow could not be found")]
+    [InlineData("operator-package", "AudioPlayback package")]
+    [InlineData("repeated-sections", "repeated sections")]
     public void RepresentativeQueriesRenderUsefully(string name, string query)
     {
         AssertGolden(name, KnowledgeFormatter.Answer(query, null, topicsOnly: false));

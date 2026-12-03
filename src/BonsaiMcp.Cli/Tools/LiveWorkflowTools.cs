@@ -26,7 +26,12 @@ sealed class LiveWorkflowTools
         + "getWorkflow prints, for example 3 or 2.1.0, and a node created earlier in the same call is "
         + "named by its alias, written $id. Pass dryRun to have the editor check the batch and report "
         + "what it would do without changing anything. Nodes inside an included workflow are read only: "
-        + "open that file in the editor and change it there.";
+        + "open that file in the editor and change it there. saveAsWorkflow also writes a file: it saves a "
+        + "group as Extensions\\<name>.bonsai in the project folder and replaces the group with an "
+        + "IncludeWorkflow node for that file, keeping the group's externalized properties. The workflow "
+        + "must already be saved, an existing file is only replaced with overwrite, a dry run leaves no "
+        + "file behind, and undo restores the group but keeps the file. The file is written when the call is "
+        + "applied, so set properties of the new include node in a later call. Propose it before using it.";
 
     const string EditSchema = """
         {"type":"object","required":["edits"],"properties":{
@@ -37,19 +42,20 @@ sealed class LiveWorkflowTools
           "description":{"type":"string","description":"Short description of the change, used as the undo entry in the editor."},
           "edits":{"type":"array","minItems":1,"description":"The edits to apply in order, as one undo step. Every address is a dotted zero based node address as getWorkflow prints it (3, 2.1.0), and $id names a node created earlier in the same call. Nodes inside an included workflow are read only and have no address here.","items":{
             "type":"object","required":["kind"],"properties":{
-              "kind":{"type":"string","enum":["createNode","createInclude","createSubject","connect","disconnect","delete","setProperty","group","ungroup","enable","disable"],"description":"createNode adds an operator (operator, optional id, after, branch). createInclude adds an IncludeWorkflow (path, optional id, after). createSubject adds a subject source or sink (name, optional mode, id, after). connect links from to to. disconnect removes that link. delete removes target. setProperty sets name to value on target. group wraps targets in a nested workflow, with an optional name. ungroup inlines the group at target. enable and disable switch target on and off."},
+              "kind":{"type":"string","enum":["createNode","createInclude","createSubject","connect","disconnect","delete","setProperty","group","ungroup","enable","disable","saveAsWorkflow"],"description":"createNode adds an operator (operator, optional id, after, branch). createInclude adds an IncludeWorkflow (path, optional id, after). createSubject adds a subject source or sink (name, optional mode, id, after). connect links from to to. disconnect removes that link. delete removes target. setProperty sets name to value on target. group wraps targets in a nested workflow, with an optional name. ungroup inlines the group at target. enable and disable switch target on and off. saveAsWorkflow saves the group at target as Extensions\\<name>.bonsai in the project and replaces it with an IncludeWorkflow node for that file (name, optional overwrite, id)."},
               "operator":{"type":"string","description":"createNode: the operator to add, named the way the editor toolbox names it: the plain name, such as Timer, or the fully qualified name, such as Bonsai.Reactive.Timer. The prefixed form the outline prints is resolved against the namespaces the open workflow declares, so prefer a toolbox name. An ambiguous name comes back with the candidates."},
               "path":{"type":"string","description":"createInclude: the workflow to include, as an IncludeWorkflow Path value."},
-              "name":{"type":"string","description":"createSubject: the subject name. setProperty: the property name. group: the name to give the group."},
+              "name":{"type":"string","description":"createSubject: the subject name. setProperty: the property name. group: the name to give the group. saveAsWorkflow: the file name, without folder or extension."},
               "mode":{"type":"string","enum":["subscribe","multicast"],"description":"createSubject: subscribe reads the subject, multicast writes to it (default subscribe)."},
               "id":{"type":"string","description":"An alias for the node this edit creates, named later in the same call as $id."},
               "after":{"type":"string","description":"Address or $alias of the node the new node is connected from, the way dropping a node after the selected one connects it."},
               "branch":{"type":"boolean","description":"With after: start a branch from that node instead of inserting the new node into its chain (default false)."},
               "from":{"type":"string","description":"connect and disconnect: address or $alias of the source node."},
               "to":{"type":"string","description":"connect and disconnect: address or $alias of the target node."},
-              "target":{"type":"string","description":"delete, setProperty, ungroup, enable and disable: address or $alias of the node to act on."},
+              "target":{"type":"string","description":"delete, setProperty, ungroup, enable, disable and saveAsWorkflow: address or $alias of the node to act on."},
               "targets":{"type":"array","items":{"type":"string"},"description":"group: addresses or $aliases of the nodes to wrap in a nested workflow."},
-              "value":{"type":"string","description":"setProperty: the new value as text, converted by the editor through the property's own type converter."}
+              "value":{"type":"string","description":"setProperty: the new value as text, converted by the editor through the property's own type converter."},
+              "overwrite":{"type":"boolean","description":"saveAsWorkflow: replace a file of the same name in Extensions (default false, which refuses the edit). Only with the user's agreement."}
             },"additionalProperties":false}}
         },"additionalProperties":false}
         """;
@@ -403,6 +409,8 @@ sealed class LiveWorkflowTools
                 LiveWorkflowContract.EditProperties.Value,
             ],
             LiveWorkflowContract.EditKinds.Group => [LiveWorkflowContract.EditProperties.Targets],
+            LiveWorkflowContract.EditKinds.SaveAsWorkflow =>
+                [LiveWorkflowContract.EditProperties.Target, LiveWorkflowContract.EditProperties.Name],
             LiveWorkflowContract.EditKinds.Delete
                 or LiveWorkflowContract.EditKinds.Ungroup
                 or LiveWorkflowContract.EditKinds.Enable

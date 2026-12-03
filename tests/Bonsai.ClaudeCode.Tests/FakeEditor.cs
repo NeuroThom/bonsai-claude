@@ -269,6 +269,28 @@ namespace Bonsai.ClaudeCode.Tests
             Fail();
         }
 
+        /// <summary>
+        /// Replaces the group at the address with a node named after the include path, in place, as
+        /// the editor does. No file is written: the file belongs to the editor, and is tested there.
+        /// </summary>
+        public string SaveAsWorkflow(string nodePath, string name, bool overwrite)
+        {
+            Calls.Add("saveAsWorkflow " + Quote(nodePath) + " as " + Quote(name) + (overwrite ? " overwrite" : string.Empty));
+            Fail();
+            var node = Resolve(nodePath);
+            if (!(ExpressionBuilder.Unwrap(node.Value) is GroupWorkflowBuilder))
+            {
+                throw new WorkflowEditException(
+                    "The node at the path '" + nodePath + "' is not a group. Group the nodes first, then save the group as a workflow.");
+            }
+
+            var index = Workflow.IndexOf(node);
+            Workflow.RemoveAt(index);
+            Workflow.Insert(index, new Node<ExpressionBuilder, ExpressionBuilderArgument>(
+                new TestBuilder("Extensions\\" + name + ".bonsai")));
+            return index.ToString();
+        }
+
         #endregion
 
         #region Graph

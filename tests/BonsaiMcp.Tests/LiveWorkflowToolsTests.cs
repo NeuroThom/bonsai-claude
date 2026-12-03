@@ -25,11 +25,17 @@ sealed class FakeLiveEditor : IDisposable
         string endpointDirectory,
         string? filePath = null,
         Func<JsonElement?, string>? getLiveWorkflow = null,
-        Func<JsonElement?, string>? editWorkflow = null)
+        Func<JsonElement?, string>? editWorkflow = null,
+        Func<JsonElement?, string>? installPackage = null)
     {
         var registry = new ToolRegistry();
         registry.Add(Tool(LiveProtocol.GetLiveWorkflowTool, getLiveWorkflow));
         registry.Add(Tool(LiveProtocol.EditWorkflowTool, editWorkflow));
+        if (installPackage != null)
+        {
+            // Left out otherwise, so a test can stand in for an editor too old to install packages.
+            registry.Add(Tool(LiveProtocol.InstallPackageTool, installPackage));
+        }
         host = new IdeWebSocketHost(port: 0, BridgeTestHost.IdeToken, BridgeTestHost.ServerWith());
         host.AddRoute(LiveProtocol.RoutePath, BridgeTestHost.LiveToken, new McpServerCore(registry));
         host.Start();
@@ -450,6 +456,56 @@ public class LiveWorkflowToolsTests : IDisposable
         Assert.Contains("needs operator", incomplete.Message);
 
         Assert.Null(editor.LastArguments);
+    }
+
+    /// <summary>
+    /// Saving a group as a workflow names the group and the file, and passes overwrite on untouched,
+    /// because replacing a file is the user's decision and the editor is what enforces it.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsWorkflowNeedsATargetAndANameAndPassesOverwriteOn()
+    {
+        var path = @"C:\lab\live.bonsai";
+        using var editor = new FakeLiveEditor(directory, path, null, _ => EditResult(LiveWorkflow, applied: 1));
+        var tools = Tools(Editor(Environment.ProcessId, path));
+
+        var noName = await Assert.ThrowsAsync<ToolException>(() => CallAsync(
+            tools, LiveProtocol.EditWorkflowTool, new { path, edits = new object[] { new { kind = "saveAsWorkflow", target = "2" } } }));
+        Assert.Equal("edit 0 is a saveAsWorkflow and needs name", noName.Message);
+        var noTarget = await Assert.ThrowsAsync<ToolException>(() => CallAsync(
+            tools, LiveProtocol.EditWorkflowTool, new { path, edits = new object[] { new { kind = "saveAsWorkflow", name = "Camera" } } }));
+        Assert.Equal("edit 0 is a saveAsWorkflow and needs target", noTarget.Message);
+        Assert.Null(editor.LastArguments);
+
+        var text = await CallAsync(tools, LiveProtocol.EditWorkflowTool, new
+        {
+            path,
+            edits = new object[] { new { kind = "saveAsWorkflow", target = "2", name = "Camera", overwrite = true } },
+        });
+
+        var edit = editor.LastArguments!.Value.GetProperty("edits")[0];
+        Assert.Equal("saveAsWorkflow", edit.GetProperty("kind").GetString());
+        Assert.Equal("2", edit.GetProperty("target").GetString());
+        Assert.Equal("Camera", edit.GetProperty("name").GetString());
+        Assert.True(edit.GetProperty("overwrite").GetBoolean());
+        Assert.StartsWith($"editWorkflow applied 1 edit to {path}", text);
+    }
+
+    [Fact]
+    public void TheEditToolDocumentsSavingAGroupAsAWorkflow()
+    {
+        var tool = Tools().CreateAll().Single(t => t.Name == LiveProtocol.EditWorkflowTool);
+        Assert.Contains(@"Extensions\<name>.bonsai", tool.Description);
+        Assert.Contains("only replaced with overwrite", tool.Description);
+        Assert.Contains("a dry run leaves no file behind", tool.Description);
+        Assert.Contains("set properties of the new include node in a later call", tool.Description);
+
+        using var schema = JsonDocument.Parse(tool.InputSchemaJson);
+        var item = schema.RootElement.GetProperty("properties").GetProperty("edits").GetProperty("items");
+        var kinds = item.GetProperty("properties").GetProperty("kind").GetProperty("enum")
+            .EnumerateArray().Select(kind => kind.GetString()).ToArray();
+        Assert.Equal(LiveWorkflowContract.EditKinds.All, kinds);
+        Assert.Equal("boolean", item.GetProperty("properties").GetProperty("overwrite").GetProperty("type").GetString());
     }
 
     [Fact]

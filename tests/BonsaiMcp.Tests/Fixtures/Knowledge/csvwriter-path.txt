@@ -1,4 +1,4 @@
-bonsai knowledge: 5 of 20 entries matching "csvwriter file path", best first. Narrow the query or raise limit for the rest.
+bonsai knowledge: 5 of 23 entries matching "csvwriter file path", best first. Narrow the query or raise limit for the rest.
 
 RT15 [mapping, timing, sinks, subscription]
 Some properties are read once, at subscribe, and later mappings are ignored silently: Timer's DueTime and Period, the file name of CsvWriter and the other file sinks, and the path of sources such as ReadAllText. An upstream Delay does not help, and an empty literal path fails at subscribe with "path is not of a legal form". Put the sink inside a scope that already holds the value, for example a SelectMany on the value, and map the path in there.

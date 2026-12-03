@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using Bonsai.ClaudeCode;
@@ -42,6 +44,7 @@ namespace Bonsai.ClaudeCode
         Action<bool> setAllowEdits;
         bool allowedEditsOnce;
         bool hasSelection;
+        readonly RestartCapture restartCapture = new RestartCapture();
         ClaudePanelToolbar toolbar;
         ToolStripSeparator menuSeparator;
         ToolStripMenuItem claudeMenuItem;
@@ -100,6 +103,17 @@ namespace Bonsai.ClaudeCode
 
             try
             {
+                InitializePackageInstaller(provider);
+            }
+            catch (TypeLoadException ex)
+            {
+                // Editors built before the package install service existed cannot resolve it, and
+                // the bridge then serves no installPackage tool.
+                Trace.TraceWarning("{0}", ex.Message);
+            }
+
+            try
+            {
                 ideBridge = new EditorIdeBridge(editorForm, liveWorkflowTools);
             }
             catch (HttpListenerException ex)
@@ -135,6 +149,16 @@ namespace Bonsai.ClaudeCode
             // so the commands are redrawn whenever the editor goes idle rather than on an event.
             commands = new ClaudePanelCommands(() => IsViewShowing, ShowView, HideView);
             Application.Idle += application_Idle;
+
+            // An editor which closed to restart in this folder a moment ago left its conversation
+            // behind, and the panel comes back the way the user left it. Showing it is posted, so
+            // it happens once the rest of the plugin, and the editor layout, are in place.
+            editorForm.FormClosing += editorForm_FormClosing;
+            var restart = SessionRestart.Find(SessionRestart.RecordFolder, SessionDirectory.Resolve(), DateTime.UtcNow);
+            if (restart != null && restart.PanelShowing)
+            {
+                editorForm.BeginInvoke(new Action(ShowRestoredView));
+            }
 
             try
             {
@@ -193,6 +217,19 @@ namespace Bonsai.ClaudeCode
             liveWorkflowTools = LiveWorkflowTools.Create(service);
             getAllowEdits = () => service.AllowEdits;
             setAllowEdits = allow => service.AllowEdits = allow;
+        }
+
+        // Kept out of line for the same reason as CreateSelectionTracker.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void InitializePackageInstaller(IServiceProvider provider)
+        {
+            var installService = provider.GetService(typeof(IPackageInstallService)) as IPackageInstallService;
+            if (installService == null)
+            {
+                return;
+            }
+
+            liveWorkflowTools = new LivePackageInstaller(installService, editorForm).AddTo(liveWorkflowTools);
         }
 
         /// <summary>
@@ -328,7 +365,7 @@ namespace Bonsai.ClaudeCode
 
             if (!view.IsSessionActive)
             {
-                view.StartSession();
+                view.StartSession(TakeRestartSession());
             }
 
             if (showToolWindow != null)
@@ -338,6 +375,87 @@ namespace Bonsai.ClaudeCode
             else ShowFloatingForm();
 
             view.FocusTerminal();
+        }
+
+        void ShowRestoredView()
+        {
+            if (view == null && !editorForm.IsDisposed)
+            {
+                ShowView();
+                commands.Refresh();
+            }
+        }
+
+        /// <summary>
+        /// Returns the conversation the first session of this editor resumes, which is the one an
+        /// editor restarting in the same folder left behind, or null to start a fresh one. The
+        /// record is used up here, so every later session, the New session button included, is
+        /// a fresh conversation.
+        /// </summary>
+        static string TakeRestartSession()
+        {
+            var folder = SessionDirectory.Resolve();
+            var now = DateTime.UtcNow;
+            var record = SessionRestart.Take(SessionRestart.RecordFolder, folder, now);
+            return SessionRestart.Decide(record, folder, now, SessionRestart.TranscriptExists);
+        }
+
+        void editorForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            // Read here, while the editor and the session are still running. By the time the plugin
+            // is disposed the window may already be gone, and the terminal may have reported the end
+            // of the session. The editor has already asked about unsaved changes when this runs, so
+            // a close the user cancelled is known here and leaves nothing captured.
+            restartCapture.OnClosing(
+                e.Cancel,
+                view != null && view.IsSessionActive,
+                view != null ? view.SessionId : null,
+                view != null ? view.SessionFolder : null,
+                IsViewShowing);
+        }
+
+        /// <summary>
+        /// Leaves the conversation captured when the editor began to close behind for the next
+        /// editor, when this one is closing in order to restart, which the editor tells apart from
+        /// leaving by its result.
+        /// </summary>
+        void RecordRestart()
+        {
+            var record = restartCapture.CreateRecord(ReadEditorResult(editorForm), DateTime.UtcNow);
+            restartCapture.Clear();
+            if (record == null)
+            {
+                return;
+            }
+
+            try
+            {
+                SessionRestart.Save(SessionRestart.RecordFolder, record);
+            }
+            catch (IOException ex)
+            {
+                Trace.TraceError("{0}", ex);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                Trace.TraceError("{0}", ex);
+            }
+        }
+
+        /// <summary>
+        /// The name of the editor result, read by name because the editor assembly is not one the
+        /// plugin references, or null for an editor which does not have one.
+        /// </summary>
+        static string ReadEditorResult(Form form)
+        {
+            if (form == null)
+            {
+                return null;
+            }
+
+            var property = form.GetType().GetProperty("EditorResult", BindingFlags.Public | BindingFlags.Instance);
+            var value = property != null ? property.GetValue(form, null) : null;
+            return value != null ? value.ToString() : null;
         }
 
         void HideView()
@@ -394,11 +512,13 @@ namespace Bonsai.ClaudeCode
             }
 
             Application.Idle -= application_Idle;
+            RecordRestart();
             view?.Dispose();
             view = null;
             if (editorForm != null)
             {
                 editorForm.TextChanged -= editorForm_TextChanged;
+                editorForm.FormClosing -= editorForm_FormClosing;
             }
 
             if (removeToolbarButton != null)

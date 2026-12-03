@@ -28,6 +28,41 @@ public class KnowledgeSearchTests
         Assert.Contains(expected, Ids(query));
     }
 
+    /// <summary>
+    /// The package index: an operator the catalogue lacks is looked up by its name, alone or with
+    /// the word package, and the answer names the package that provides it.
+    /// </summary>
+    [Theory]
+    [InlineData("AudioPlayback", "PKG20")]
+    [InlineData("AudioPlayback package", "PKG20")]
+    [InlineData("which package has SendMessage osc", "PKG21")]
+    [InlineData("CreateWindow", "PKG22")]
+    [InlineData("ShaderResources package", "PKG22")]
+    [InlineData("CreateArduino", "PKG23")]
+    [InlineData("VideoCaptureDevice", "PKG24")]
+    [InlineData("FilterRegister package", "PKG25")]
+    [InlineData("SpinnakerCapture", "PKG26")]
+    [InlineData("CsvWriter package", "PKG17")]
+    [InlineData("CameraCapture package", "PKG19")]
+    [InlineData("missing operator install package", "PKG14")]
+    public void AnOperatorNameFindsThePackageThatProvidesIt(string query, string expected)
+    {
+        Assert.Contains(expected, Ids(query));
+    }
+
+    /// <summary>
+    /// Repeated sections: the advice to save one copy as a workflow and include it in place of the
+    /// others is reached by the edit kind and by the way a person describes the situation.
+    /// </summary>
+    [Theory]
+    [InlineData("saveAsWorkflow")]
+    [InlineData("repeated sections")]
+    [InlineData("reuse a repeated section as an include")]
+    public void TheRepeatedSectionAdviceIsFound(string query)
+    {
+        Assert.Contains("INC8", Ids(query));
+    }
+
     [Fact]
     public void AnEntryIdFetchesThatEntryFirst()
     {

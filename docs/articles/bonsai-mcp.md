@@ -133,6 +133,19 @@ Opens a workflow in the Bonsai editor. If an editor already has the file open, i
 
 The result is a JSON object with `success`, `action` (`launched` or `focused`), `pid` and `bonsaiExe`, or a `message` explaining a failure. The executable is chosen in this order: the `BONSAI_EXE` environment variable; a `.bonsai\Bonsai.exe` in the workflow folder or one of its ancestors; the global installation in `%LOCALAPPDATA%\Bonsai\Bonsai.exe`. A `.bonsai\Bonsai.config` without an executable next to it stops the search and selects the global installation, which then picks up the local environment.
 
+### installPackage
+
+Unlike the tools above, this one changes the environment. It asks a running editor, through the live bridge of the Claude Code plugin, to install a package. The editor looks the package up in its package sources and shows the user a dialog naming the package, the version and the package source. If the user agrees, the editor closes, installs the package and its dependencies with its own package manager, which records them in `Bonsai.config`, and starts again on the same workflow.
+
+| Argument | Type | Description |
+|---|---|---|
+| `packageId` | string | Required. The NuGet package id, for example `Bonsai.Audio`. |
+| `version` | string | The version to install. Defaults to the highest stable version, or the highest prerelease when there is no stable one. |
+| `path` | string | The workflow whose editor should install the package, when several editors are running. |
+| `editorPid` | integer | The process id of that editor, as an alternative to `path`. |
+
+The result says the editor is restarting, or that the user declined, or that the package is already installed, or that the editor is busy because another install dialog is open or the editor is about to close for one. The version installed is exactly the one the dialog named, from the package source it named. A package id or version that is not valid is refused before any package source is asked. A package no source has, a package whose licence must be accepted, an editor started without the bootstrapper, an editor without the live bridge and an editor too old to install packages are errors that say nothing was installed and point the user to `Tools` > `Manage Packages`. The call waits up to ten minutes for the user to answer the dialog.
+
 ## Running the IDE bridge
 
 The IDE bridge is a long-running process. Start it in the foreground, or detach it as a background process:

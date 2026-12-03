@@ -426,6 +426,112 @@ namespace Bonsai.ClaudeCode.Tests
 
         #endregion
 
+        #region Saving a group as a workflow
+
+        [Theory]
+        [InlineData("{\"kind\":\"saveAsWorkflow\",\"target\":\"0\"}", "of kind saveAsWorkflow needs name")]
+        [InlineData("{\"kind\":\"saveAsWorkflow\",\"name\":\"Pulse\"}", "of kind saveAsWorkflow needs target")]
+        public void SaveAsWorkflowNeedsATargetAndAName(string edit, string expected)
+        {
+            var error = Refused(() => Edit("{\"edits\":[" + edit + "]}"));
+
+            Assert.Contains(expected, error.Message);
+            Assert.Empty(editing.Calls);
+        }
+
+        [Fact]
+        public void SaveAsWorkflowReachesTheEditorAndReportsTheIncludeNode()
+        {
+            GivenTwoNodes();
+            editing.Append(new GroupWorkflowBuilder());
+            var result = Edit("{\"edits\":[{\"kind\":\"saveAsWorkflow\",\"target\":\"2\",\"name\":\"Pulse\",\"id\":\"pulse\"}]}");
+
+            Assert.Contains("saveAsWorkflow '2' as 'Pulse'", editing.Calls);
+            Assert.Contains("commit", editing.Calls);
+            Assert.Equal(new[] { "first", "second", "Extensions\\Pulse.bonsai" }, editing.NodeNames);
+            Assert.Equal(new[] { "2" }, Strings(result, LiveWorkflowContract.EditWorkflowResult.Created));
+            Assert.Equal("2", result.GetProperty(LiveWorkflowContract.EditWorkflowResult.Aliases).GetProperty("pulse").GetString());
+        }
+
+        [Fact]
+        public void OverwriteIsPassedOnOnlyWhenItIsAskedFor()
+        {
+            editing.Append(new GroupWorkflowBuilder());
+            editing.Append(new GroupWorkflowBuilder());
+            Edit("{\"edits\":["
+                + "{\"kind\":\"saveAsWorkflow\",\"target\":\"0\",\"name\":\"Kept\"},"
+                + "{\"kind\":\"saveAsWorkflow\",\"target\":\"1\",\"name\":\"Replaced\",\"overwrite\":true}]}");
+
+            Assert.Contains("saveAsWorkflow '0' as 'Kept'", editing.Calls);
+            Assert.Contains("saveAsWorkflow '1' as 'Replaced' overwrite", editing.Calls);
+        }
+
+        /// <summary>
+        /// The usual batch for a repeated section: group it and save the group in one call. The alias
+        /// of the group then names the include node that replaced it, so a later edit of the same call
+        /// can still act on it.
+        /// </summary>
+        [Fact]
+        public void AGroupMadeInTheSameBatchCanBeSavedByItsAliasAndTheAliasFollowsTheInclude()
+        {
+            GivenTwoNodes();
+            var result = Edit("{\"edits\":["
+                + "{\"kind\":\"group\",\"targets\":[\"0\",\"1\"],\"id\":\"wrap\"},"
+                + "{\"kind\":\"saveAsWorkflow\",\"target\":\"$wrap\",\"name\":\"Pulse\"},"
+                + "{\"kind\":\"disable\",\"target\":\"$wrap\"}]}");
+
+            Assert.Contains("saveAsWorkflow '0' as 'Pulse'", editing.Calls);
+            Assert.Contains("disable '0'", editing.Calls);
+            Assert.Equal(new[] { "Extensions\\Pulse.bonsai" }, editing.NodeNames);
+            Assert.Equal("0", result.GetProperty(LiveWorkflowContract.EditWorkflowResult.Aliases).GetProperty("wrap").GetString());
+        }
+
+        [Fact]
+        public void TheEditorsRefusalToSaveIsPassedOnAndTheBatchRolledBack()
+        {
+            GivenTwoNodes();
+            editing.NextError = new WorkflowEditException(
+                "The file 'Extensions\\Pulse.bonsai' already exists. Choose another name, or ask to overwrite the existing file.");
+            var error = Refused(() => Edit(
+                "{\"edits\":[{\"kind\":\"saveAsWorkflow\",\"target\":\"0\",\"name\":\"Pulse\"}]}"));
+
+            Assert.Contains("already exists", error.Message);
+            Assert.True(editing.Transaction.RolledBack);
+            Assert.Equal(new[] { "first", "second" }, editing.NodeNames);
+        }
+
+        [Fact]
+        public void SavingANodeThatIsNotAGroupIsRefused()
+        {
+            GivenTwoNodes();
+            var error = Refused(() => Edit(
+                "{\"edits\":[{\"kind\":\"saveAsWorkflow\",\"target\":\"0\",\"name\":\"Pulse\"}]}"));
+
+            Assert.Contains("is not a group", error.Message);
+            Assert.True(editing.Transaction.RolledBack);
+        }
+
+        /// <summary>
+        /// An editor built before saveAsWorkflow existed has no such method on its editing service,
+        /// and the runtime says so with a missing method error when the call is made.
+        /// </summary>
+        [Fact]
+        public void AnEditorTooOldToSaveAsWorkflowSaysSoAndChangesNothing()
+        {
+            GivenTwoNodes();
+            editing.Append(new GroupWorkflowBuilder());
+            editing.NextError = new MissingMethodException("Bonsai.Design.IWorkflowEditingService", "SaveAsWorkflow");
+            var error = Refused(() => Edit(
+                "{\"edits\":[{\"kind\":\"saveAsWorkflow\",\"target\":\"2\",\"name\":\"Pulse\"}]}"));
+
+            Assert.Contains("edit 0 is a saveAsWorkflow, which this Bonsai editor is too old to apply", error.Message);
+            Assert.Contains("Save As Extension", error.Message);
+            Assert.True(editing.Transaction.RolledBack);
+            Assert.IsType<GroupWorkflowBuilder>(editing.Workflow.Last().Value);
+        }
+
+        #endregion
+
         #region Dry runs and rollback
 
         [Fact]
@@ -814,6 +920,11 @@ namespace Bonsai.ClaudeCode.Tests
             }
 
             public void Disable(System.Collections.Generic.IReadOnlyList<string> nodePaths)
+            {
+                throw new NotSupportedException();
+            }
+
+            public string SaveAsWorkflow(string nodePath, string name, bool overwrite)
             {
                 throw new NotSupportedException();
             }
