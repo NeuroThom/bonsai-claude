@@ -1030,7 +1030,7 @@ namespace Bonsai.ClaudeCode
         /// which a batch must still refer to is held as its expression builder and addressed again
         /// here once the workflow has been renumbered.
         /// </summary>
-        static class NodePaths
+        internal static class NodePaths
         {
             const char PathSeparator = '.';
 
@@ -1125,7 +1125,7 @@ namespace Bonsai.ClaudeCode
             public static string GetPath(WorkflowBuilder workflowBuilder, ExpressionBuilder target)
             {
                 var indices = new List<int>();
-                return Search(workflowBuilder.Workflow, target, indices) ? Format(indices) : null;
+                return Search(workflowBuilder.Workflow, target, indices) ? WorkflowNodePaths.Format(indices) : null;
             }
 
             /// <summary>
@@ -1228,22 +1228,6 @@ namespace Bonsai.ClaudeCode
                 }
 
                 return indices;
-            }
-
-            static string Format(List<int> indices)
-            {
-                var text = new System.Text.StringBuilder();
-                for (int i = 0; i < indices.Count; i++)
-                {
-                    if (i > 0)
-                    {
-                        text.Append(PathSeparator);
-                    }
-
-                    text.Append(indices[i]);
-                }
-
-                return text.ToString();
             }
         }
     }

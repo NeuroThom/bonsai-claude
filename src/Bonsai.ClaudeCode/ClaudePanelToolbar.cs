@@ -36,6 +36,9 @@ namespace Bonsai.ClaudeCode
         /// <summary>The identifier of the workflow editing consent toggle.</summary>
         public const string AllowEditsId = "allowEdits";
 
+        /// <summary>The identifier of the toggle which shares the workflow watch.</summary>
+        public const string ShareWatchId = "shareWatch";
+
         /// <summary>The identifier of the button which starts a new session.</summary>
         public const string NewSessionId = "newSession";
 
@@ -55,15 +58,62 @@ namespace Bonsai.ClaudeCode
         const string SelectionText = ", selection shared";
         const string StatusGlyph = "● ";
 
+        /// <summary>The text of the toggle which shares the workflow watch.</summary>
+        const string ShareWatchText = "Share workflow watch";
+
+        /// <summary>The text added to the context label while a watch block is shared.</summary>
+        const string WatchText = ", watch shared";
+
         readonly Func<bool> getAllowEdits;
         readonly Action<bool> setAllowEdits;
+
+        /// <summary>
+        /// Reads whether the workflow watch is shared, or <see langword="null"/> if the toggle is
+        /// not shown.
+        /// </summary>
+        readonly Func<bool> getShareWatch;
+
+        /// <summary>
+        /// Shares the workflow watch or stops sharing it, or <see langword="null"/> if the toggle
+        /// is not shown.
+        /// </summary>
+        readonly Action<bool> setShareWatch;
+
         readonly TerminalToolbarItem allowEditsItem;
+
+        /// <summary>
+        /// The toggle which shares the workflow watch, or <see langword="null"/> if it is not shown.
+        /// </summary>
+        readonly TerminalToolbarItem shareWatchItem;
+
         readonly TerminalToolbarItem contextItem;
         readonly TerminalToolbarItem statusItem;
         readonly ReadOnlyCollection<TerminalToolbarItem> items;
         string workflowName;
         bool hasSelection;
+
+        /// <summary>
+        /// A value indicating whether the shared text holds a watch block.
+        /// </summary>
+        bool hasWatch;
+
         ClaudeSessionStatus status;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ClaudePanelToolbar"/> class without the
+        /// toggle which shares the workflow watch.
+        /// </summary>
+        /// <param name="getAllowEdits">
+        /// Reads whether the editor currently allows workflow edits, or <see langword="null"/> if
+        /// this editor cannot serve the live workflow tools, in which case the toggle is not shown.
+        /// </param>
+        /// <param name="setAllowEdits">
+        /// Allows or refuses workflow edits, or <see langword="null"/> as above.
+        /// </param>
+        public ClaudePanelToolbar(Func<bool> getAllowEdits, Action<bool> setAllowEdits)
+            : this(getAllowEdits, setAllowEdits, null, null)
+        {
+        }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ClaudePanelToolbar"/> class.
@@ -75,10 +125,23 @@ namespace Bonsai.ClaudeCode
         /// <param name="setAllowEdits">
         /// Allows or refuses workflow edits, or <see langword="null"/> as above.
         /// </param>
-        public ClaudePanelToolbar(Func<bool> getAllowEdits, Action<bool> setAllowEdits)
+        /// <param name="getShareWatch">
+        /// Reads whether the workflow watch is shared, or <see langword="null"/> if this editor
+        /// cannot serve the workflow watch, in which case its toggle is not shown.
+        /// </param>
+        /// <param name="setShareWatch">
+        /// Shares the workflow watch or stops sharing it, or <see langword="null"/> as above.
+        /// </param>
+        public ClaudePanelToolbar(
+            Func<bool> getAllowEdits,
+            Action<bool> setAllowEdits,
+            Func<bool> getShareWatch,
+            Action<bool> setShareWatch)
         {
             this.getAllowEdits = getAllowEdits;
             this.setAllowEdits = setAllowEdits;
+            this.getShareWatch = getShareWatch;
+            this.setShareWatch = setShareWatch;
             var list = new List<TerminalToolbarItem>();
             if (getAllowEdits != null && setAllowEdits != null)
             {
@@ -86,6 +149,14 @@ namespace Bonsai.ClaudeCode
                     AllowEditsId, TerminalToolbarItemKind.Toggle, AllowEditsText);
                 allowEditsItem.Checked = getAllowEdits();
                 list.Add(allowEditsItem);
+            }
+
+            if (getShareWatch != null && setShareWatch != null)
+            {
+                shareWatchItem = new TerminalToolbarItem(
+                    ShareWatchId, TerminalToolbarItemKind.Toggle, ShareWatchText);
+                shareWatchItem.Checked = getShareWatch();
+                list.Add(shareWatchItem);
             }
 
             list.Add(new TerminalToolbarItem(NewSessionId, TerminalToolbarItemKind.Button, NewSessionText));
@@ -106,25 +177,41 @@ namespace Bonsai.ClaudeCode
         }
 
         /// <summary>
-        /// Reads the consent state from the editor again, so the toggle shows what the service
-        /// really holds rather than what the panel last saw.
+        /// Reads the consent state, and whether the workflow watch is shared, from the editor
+        /// again, so each toggle shows what the editor really holds rather than what the panel
+        /// last saw.
         /// </summary>
-        /// <returns>The toggle if its state changed, otherwise <see langword="null"/>.</returns>
+        /// <remarks>
+        /// The watch is shared or not only through its own toggle, whose activation already
+        /// records the new state, so at most the consent toggle is found changed in practice.
+        /// </remarks>
+        /// <returns>
+        /// The first toggle whose state changed, in toolbar order, otherwise <see langword="null"/>.
+        /// </returns>
         public TerminalToolbarItem Refresh()
         {
-            if (allowEditsItem == null)
+            var changed = default(TerminalToolbarItem);
+            if (allowEditsItem != null)
             {
-                return null;
+                var allowed = getAllowEdits();
+                if (allowed != allowEditsItem.Checked)
+                {
+                    allowEditsItem.Checked = allowed;
+                    changed = allowEditsItem;
+                }
             }
 
-            var allowed = getAllowEdits();
-            if (allowed == allowEditsItem.Checked)
+            if (shareWatchItem != null)
             {
-                return null;
+                var shared = getShareWatch();
+                if (shared != shareWatchItem.Checked)
+                {
+                    shareWatchItem.Checked = shared;
+                    changed = changed ?? shareWatchItem;
+                }
             }
 
-            allowEditsItem.Checked = allowed;
-            return allowEditsItem;
+            return changed;
         }
 
         /// <summary>
@@ -135,11 +222,13 @@ namespace Bonsai.ClaudeCode
         /// The file name of the open workflow, or <see langword="null"/> if it is untitled.
         /// </param>
         /// <param name="hasSelection">Whether a selection is being shared with the session.</param>
+        /// <param name="hasWatch">Whether a watch block is being shared with the session.</param>
         /// <returns>The context label if its text changed, otherwise <see langword="null"/>.</returns>
-        public TerminalToolbarItem SetContext(string fileName, bool hasSelection)
+        public TerminalToolbarItem SetContext(string fileName, bool hasSelection, bool hasWatch = false)
         {
             workflowName = fileName;
             this.hasSelection = hasSelection;
+            this.hasWatch = hasWatch;
             return Retext(contextItem, ContextText());
         }
 
@@ -156,21 +245,28 @@ namespace Bonsai.ClaudeCode
 
         /// <summary>
         /// Carries out the activation of a toolbar item the panel does not handle itself, which
-        /// today is the consent toggle alone.
+        /// is the consent toggle or the toggle which shares the workflow watch.
         /// </summary>
         /// <param name="id">The identifier of the activated item.</param>
         /// <param name="isChecked">The state of the item after the activation.</param>
         /// <returns><see langword="true"/> if the activation was handled.</returns>
         public bool Activate(string id, bool isChecked)
         {
-            if (allowEditsItem == null || id != AllowEditsId)
+            if (allowEditsItem != null && id == AllowEditsId)
             {
-                return false;
+                allowEditsItem.Checked = isChecked;
+                setAllowEdits(isChecked);
+                return true;
             }
 
-            allowEditsItem.Checked = isChecked;
-            setAllowEdits(isChecked);
-            return true;
+            if (shareWatchItem != null && id == ShareWatchId)
+            {
+                shareWatchItem.Checked = isChecked;
+                setShareWatch(isChecked);
+                return true;
+            }
+
+            return false;
         }
 
         static TerminalToolbarItem Retext(TerminalToolbarItem item, string text)
@@ -187,7 +283,8 @@ namespace Bonsai.ClaudeCode
         string ContextText()
         {
             var name = string.IsNullOrEmpty(workflowName) ? UntitledText : workflowName;
-            return hasSelection ? name + SelectionText : name;
+            var text = hasSelection ? name + SelectionText : name;
+            return hasWatch ? text + WatchText : text;
         }
 
         string StatusText()

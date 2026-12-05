@@ -40,6 +40,11 @@ namespace Bonsai.ClaudeCode
         /// The file name of the open workflow, or <see langword="null"/> if it is untitled.
         /// </param>
         /// <param name="maxLength">The maximum length of the returned text.</param>
+        /// <param name="watchComment">
+        /// The watch block, as an XML comment from <see cref="WorkflowWatchBlock.FormatComment"/>,
+        /// placed on its own line directly after the opening comment, or <see langword="null"/>
+        /// for none. The block is kept whole and the nodes take the length left after it.
+        /// </param>
         /// <returns>
         /// The workflow XML of the selected nodes, or an empty string if nothing is selected.
         /// </returns>
@@ -48,7 +53,8 @@ namespace Bonsai.ClaudeCode
             IReadOnlyList<ExpressionBuilder> selectedBuilders,
             IReadOnlyList<string> nodePaths,
             string fileName,
-            int maxLength)
+            int maxLength,
+            string watchComment = null)
         {
             if (workflow == null)
             {
@@ -77,7 +83,37 @@ namespace Bonsai.ClaudeCode
                 .Where(path => path != null)
                 .ToArray();
             var header = IdeSelection.Header(nodes.Length, fileName, paths);
+            if (!string.IsNullOrEmpty(watchComment))
+            {
+                header += Environment.NewLine + watchComment;
+            }
+
             return IdeSelection.FitNodes(nodes.Length, count => SerializeNodes(nodes.Take(count)), maxLength, header);
+        }
+
+        /// <summary>
+        /// Returns the text shared when nothing is selected but a watch block is: a comment saying
+        /// what the text is, followed by the block on its own line.
+        /// </summary>
+        /// <param name="fileName">
+        /// The file name of the open workflow, or <see langword="null"/> if it is untitled.
+        /// </param>
+        /// <param name="watchComment">
+        /// The watch block, as an XML comment from <see cref="WorkflowWatchBlock.FormatComment"/>.
+        /// </param>
+        /// <param name="maxLength">The maximum length of the returned text.</param>
+        /// <returns>
+        /// The text, or an empty string if it would be longer than <paramref name="maxLength"/>.
+        /// </returns>
+        public static string SerializeWatch(string fileName, string watchComment, int maxLength)
+        {
+            if (string.IsNullOrEmpty(watchComment))
+            {
+                return string.Empty;
+            }
+
+            var text = WorkflowWatchBlock.NoSelectionHeader(fileName) + Environment.NewLine + watchComment;
+            return text.Length <= maxLength ? text : string.Empty;
         }
 
         static string SerializeNodes(IEnumerable<Node<ExpressionBuilder, ExpressionBuilderArgument>> nodes)

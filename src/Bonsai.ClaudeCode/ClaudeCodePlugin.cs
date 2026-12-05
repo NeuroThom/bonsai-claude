@@ -44,6 +44,28 @@ namespace Bonsai.ClaudeCode
         Action<bool> setAllowEdits;
         bool allowedEditsOnce;
         bool hasSelection;
+
+        /// <summary>
+        /// The listener which reads the workflow watch, or <see langword="null"/> if this editor
+        /// cannot serve it.
+        /// </summary>
+        WorkflowWatchListener watchListener;
+
+        /// <summary>
+        /// Reads whether the workflow watch is shared, or <see langword="null"/> if it cannot be.
+        /// </summary>
+        Func<bool> getShareWatch;
+
+        /// <summary>
+        /// Shares the workflow watch or stops sharing it, or <see langword="null"/> if it cannot be.
+        /// </summary>
+        Action<bool> setShareWatch;
+
+        /// <summary>
+        /// A value indicating whether the shared text holds a watch block.
+        /// </summary>
+        bool hasWatch;
+
         readonly RestartCapture restartCapture = new RestartCapture();
         ClaudePanelToolbar toolbar;
         ToolStripSeparator menuSeparator;
@@ -126,7 +148,18 @@ namespace Bonsai.ClaudeCode
             {
                 try
                 {
-                    selectionTracker = CreateSelectionTracker(provider, OnSelectionChanged);
+                    watchListener = CreateWatchListener(provider);
+                }
+                catch (TypeLoadException ex)
+                {
+                    // Editors built before the editor state service existed cannot resolve it;
+                    // the workflow watch is then never shared and its toggle is not shown.
+                    Trace.TraceWarning("{0}", ex.Message);
+                }
+
+                try
+                {
+                    selectionTracker = CreateSelectionTracker(provider);
                 }
                 catch (TypeLoadException ex)
                 {
@@ -134,11 +167,20 @@ namespace Bonsai.ClaudeCode
                     // the bridge then keeps sending the open workflow without a selection.
                     Trace.TraceWarning("{0}", ex.Message);
                 }
+
+                // The watch travels in the shared selection text, so without a tracker it has
+                // nowhere to go and its toggle is not shown.
+                if (selectionTracker == null && watchListener != null)
+                {
+                    watchListener.Dispose();
+                    watchListener = null;
+                }
             }
 
             // The toolbar model outlives the panel, so the consent state and the context it
-            // carries survive closing and reopening the panel.
-            toolbar = new ClaudePanelToolbar(getAllowEdits, setAllowEdits);
+            // carries survive closing and reopening the panel. The watch toggle is never ticked
+            // here or anywhere else in code: only the user's click shares the workflow watch.
+            toolbar = new ClaudePanelToolbar(getAllowEdits, setAllowEdits, getShareWatch, setShareWatch);
             editorForm.TextChanged += editorForm_TextChanged;
             UpdateContext();
 
@@ -247,10 +289,11 @@ namespace Bonsai.ClaudeCode
             setAllowEdits(true);
         }
 
-        void OnSelectionChanged(string text)
+        void OnSelectionChanged(string text, bool selectionShared, bool watchShared)
         {
             ideBridge.UpdateSelection(text);
-            hasSelection = !string.IsNullOrEmpty(text);
+            hasSelection = selectionShared;
+            hasWatch = watchShared;
             UpdateContext();
         }
 
@@ -260,13 +303,14 @@ namespace Bonsai.ClaudeCode
         }
 
         /// <summary>
-        /// Shows the workflow the session is attached to, and whether a selection is being shared,
-        /// in the panel toolbar. This mirrors what the bridge pushes to the session.
+        /// Shows the workflow the session is attached to, and whether a selection and a watch
+        /// block are being shared, in the panel toolbar. This mirrors what the bridge pushes to
+        /// the session.
         /// </summary>
         void UpdateContext()
         {
             var state = EditorWorkflowState.FromTitle(editorForm.Text, Environment.CurrentDirectory);
-            var changed = toolbar.SetContext(state.FileName, hasSelection);
+            var changed = toolbar.SetContext(state.FileName, hasSelection, hasWatch);
             if (changed != null)
             {
                 view?.UpdateToolbarItem(changed);
@@ -274,9 +318,10 @@ namespace Bonsai.ClaudeCode
         }
 
         // Kept out of line so a missing selection service type surfaces as a TypeLoadException
-        // when this method is compiled, inside the caller's try block.
+        // when this method is compiled, inside the caller's try block. The tracker is held as a
+        // disposable, and its watch toggle as delegates, never as a field of its own type.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static IDisposable CreateSelectionTracker(IServiceProvider provider, Action<string> selectionChanged)
+        IDisposable CreateSelectionTracker(IServiceProvider provider)
         {
             var selectionService = provider.GetService(typeof(IWorkflowSelectionService)) as IWorkflowSelectionService;
             if (selectionService == null)
@@ -284,7 +329,34 @@ namespace Bonsai.ClaudeCode
                 return null;
             }
 
-            return new WorkflowSelectionTracker(selectionService, provider, selectionChanged);
+            var tracker = new WorkflowSelectionTracker(selectionService, provider, watchListener, OnSelectionChanged);
+            if (watchListener != null)
+            {
+                getShareWatch = () => tracker.ShareWatch;
+                setShareWatch = share => tracker.ShareWatch = share;
+            }
+
+            return tracker;
+        }
+
+        /// <summary>
+        /// Creates the listener which reads the workflow watch, if the editor serves its running
+        /// state. Kept out of line for the same reason as <see cref="CreateSelectionTracker"/>.
+        /// </summary>
+        /// <param name="provider">The editor service provider.</param>
+        /// <returns>
+        /// The listener, which is not enabled, or <see langword="null"/> if the editor does not
+        /// serve its running state.
+        /// </returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WorkflowWatchListener CreateWatchListener(IServiceProvider provider)
+        {
+            if (!(provider.GetService(typeof(IWorkflowEditorState)) is IWorkflowEditorState))
+            {
+                return null;
+            }
+
+            return new WorkflowWatchListener(provider);
         }
 
         // Kept out of line for the same reason as CreateSelectionTracker.
@@ -539,6 +611,8 @@ namespace Bonsai.ClaudeCode
             themeTracker = null;
             selectionTracker?.Dispose();
             selectionTracker = null;
+            watchListener?.Dispose();
+            watchListener = null;
             ideBridge?.Dispose();
             ideBridge = null;
             liveWorkflowService?.Dispose();

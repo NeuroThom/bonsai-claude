@@ -472,6 +472,99 @@ namespace Bonsai.ClaudeCode.Tests
         }
     }
 
+    /// <summary>
+    /// A stand in for the editor node selection which serves the builders a test selects, and
+    /// raises the selection change when the test asks.
+    /// </summary>
+    sealed class FakeNodeSelection : IWorkflowSelectionService
+    {
+        readonly List<ExpressionBuilder> builders = new List<ExpressionBuilder>();
+        readonly List<string> paths = new List<string>();
+
+        public string SelectedWorkflowPath { get; set; }
+
+        public IReadOnlyList<string> SelectedNodePaths
+        {
+            get { return paths.ToArray(); }
+        }
+
+        public IReadOnlyList<ExpressionBuilder> GetSelectedBuilders()
+        {
+            return builders.ToArray();
+        }
+
+        public event EventHandler SelectionChanged;
+
+        /// <summary>
+        /// Selects the nodes at the specified paths of the root graph of the workflow, and raises
+        /// the selection change.
+        /// </summary>
+        public void Select(ExpressionBuilderGraph workflow, params string[] nodePaths)
+        {
+            builders.Clear();
+            paths.Clear();
+            foreach (var path in nodePaths)
+            {
+                builders.Add(ExpressionBuilder.Unwrap(workflow[int.Parse(path)].Value));
+                paths.Add(path);
+            }
+
+            SelectedWorkflowPath = nodePaths.Length > 0 ? string.Empty : null;
+            var handler = SelectionChanged;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A stand in for the editor running state. The test raises the events, in the order and with
+    /// the running flag the editor uses: the flag is already set when the workflow starts, and is
+    /// still set while the stop is being raised.
+    /// </summary>
+    sealed class FakeEditorState : IWorkflowEditorState
+    {
+        public bool WorkflowRunning { get; set; }
+
+        public event EventHandler WorkflowStarted;
+
+        public event EventHandler WorkflowStopped;
+
+        /// <summary>The number of handlers hooked to the two events.</summary>
+        public int HandlerCount
+        {
+            get
+            {
+                return (WorkflowStarted != null ? WorkflowStarted.GetInvocationList().Length : 0)
+                    + (WorkflowStopped != null ? WorkflowStopped.GetInvocationList().Length : 0);
+            }
+        }
+
+        /// <summary>Raises the start of a run, which the editor does after building the workflow.</summary>
+        public void Start()
+        {
+            WorkflowRunning = true;
+            var handler = WorkflowStarted;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>Raises the end of a run, which the editor does after disposing the workflow.</summary>
+        public void Stop()
+        {
+            var handler = WorkflowStopped;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+
+            WorkflowRunning = false;
+        }
+    }
+
     /// <summary>The services the plugin asks the editor for.</summary>
     sealed class FakeServiceProvider : IServiceProvider
     {
