@@ -79,6 +79,7 @@ Note that the same inversion rules out putting a brand mark here. The editor rep
 A strip above the terminal carries the controls the session needs, in the colors of the editor theme:
 
 - `Allow workflow edits`: the checkbox which lets Claude Code change the workflow you have open. See [Letting Claude Code edit the workflow](#letting-claude-code-edit-the-workflow) below.
+- `Share workflow watch`: the checkbox which lets Claude Code see how the workflow is running: the state of the selected nodes, the size of their last values, and any node that ended in error. It is off by default. While it shares, the workflow name is also followed by `watch shared`. See [Letting Claude Code watch the workflow](#letting-claude-code-watch-the-workflow) below.
 - `New session`: ends the session running in the panel and starts a fresh one in the same folder. Use it when a session has gone wrong, or after `/exit`.
 - `Interrupt`: sends the interrupt the keyboard sends with `Ctrl+C`, which stops Claude Code in the middle of what it is doing without ending the session.
 - The workflow the session is attached to, for example `ticker.bonsai`, followed by `selection shared` while the nodes you have selected are being sent as context. It names the same workflow and the same selection the session sees, so you can tell at a glance whether Claude Code is looking at what you are looking at. An untitled workflow reads `Untitled workflow`.
@@ -95,6 +96,46 @@ It does not govern anything else. Claude Code can always read the workflow you h
 The checkbox is ticked the first time you open the panel in an editor, so the tools work without a detour, and it shows the state the editor really holds whenever the panel is shown. Unticking it takes effect at once. The choice belongs to the editor window rather than to the panel, so it survives closing and reopening the panel, and never survives restarting the editor: every editor starts again with edits allowed from the first time its panel is opened.
 
 One live edit also writes a file. When a workflow repeats a section, Claude Code may offer to save one copy as a reusable workflow, and it is told to wait for your agreement. The edit does what `Save As Extension...` does for a selected group, without the file dialog: it writes the group to `Extensions\<Name>.bonsai` in the project folder and replaces the group with an `IncludeWorkflow` node for that file, keeping the group's externalized properties. It refuses to replace an existing file unless Claude Code asks to overwrite it, and it refuses a workflow that has never been saved, which has no project folder yet. The file, and the `Extensions` folder when it is missing, are written only when the edit is applied, so a dry run, or a batch of edits that fails part way, leaves the disk exactly as it was. Undo brings the group back and leaves the file in place, as the menu command does.
+
+### Letting Claude Code watch the workflow
+
+`Share workflow watch` lets Claude Code see how the workflow is running, not only how it is set up. It is off by default, it is never ticked for you, and the choice is not remembered when the editor restarts. While it is unticked, the plugin listens to nothing.
+
+While the box is ticked and the workflow has run or is running, a short watch block travels with each prompt, next to the selected nodes, and the panel toolbar shows `watch shared` after the workflow name. The first line of the block says whether the workflow is running or stopped and how long the plugin has been listening. Then each selected node has one line with:
+
+- its node path, name and declared type
+- its status, using the same names as the editor's own `Watch` (`Edit` > `Toggle Watch`, or `Shift+F9`): `Ready`, `Active`, `Notifying`, `Completed`, `Error` or `Canceled`
+- how many values it has emitted, and, while it is `Notifying`, the rate in values per second
+- the size of its last value, for the types listed below, after `last value`
+- the error type and message, when the node failed
+
+After the selected nodes come the other nodes that ended in error, so the block names a failure even when the failing node is not selected. With nothing selected, the block holds its first line and those nodes only. A node whose notifications are off says so in place of its status and counts.
+
+For example:
+
+```
+Watch: running, listening for 12.4 s
+0.3 BinaryRegionAnalysis: ConnectedComponentCollection, Notifying, 372 values, 30.0 per second, last value 0 items
+0.4 LargestBinaryRegion: ConnectedComponent, Active, 0 values
+1.2 CsvWriter: ConnectedComponent, Error, 12 values, InvalidOperationException: The file already exists.
+```
+
+The size of a value is read only for the selected nodes, at most ten of them, and at most once per second for each node. The plugin reads the size of one value on your machine and drops the value at once. Only these types have a size:
+
+- text: its length, for example `string, 12 characters`
+- an array: its element type and the length of each dimension, for example `double[512]` or `byte[480, 640]`
+- an `IplImage`: width x height, bit depth and channels, for example `1280 x 720, U8, 3 channels`
+- a `Mat`: rows x columns, depth and channels, for example `1 x 512, F32, 1 channel`
+- a Harp message: message type, address, payload type and length in bytes, for example `Event, address 32, U8, 12 bytes`
+- any other collection: its item count, for example `3 items`
+
+A value of any other type has no size. When its type differs from the declared type of the node, for example an `int` from a node declared as `object`, the line gives that type name instead. A value that is null reads `null`. Reading sizes makes each selected node pass its values to the plugin, which costs about what an open visualizer on that node costs.
+
+The values flowing through the workflow are never kept and never sent. What the block shares is type names, counts, rates, sizes and error messages. Item counts and rates say something about what is happening, an error message is free text written by the author of the operator, and the message type and address of a Harp message are header fields.
+
+The block holds the state at the moment you send the prompt. While the workflow runs, the text is refreshed about once per second, and it stays on your machine until you send a prompt. After the workflow stops, the block shows the final state of the last run, sizes included, until you start the workflow again, change its structure, or open or create another workflow. Adding, deleting, moving, grouping or connecting nodes changes the structure, and so does undoing or redoing such a change. Going into or out of a group, switching workflow tabs and changing property values do not, so after a failure you can open the group that holds the failing node and select it. If you tick the box while the workflow is already running, counting starts at that moment, and the listening time on the first line shows how long ago that was.
+
+`Start Without Debugging` switches notifications off for most nodes, and such a node reports that its notifications are off. A normal `Start` has them on for every node.
 
 ### Selecting nodes
 
@@ -166,6 +207,7 @@ Set the `BONSAI_CLAUDE_FULL_ENVIRONMENT` environment variable before starting th
 - Changes Claude Code makes to the workflow file are not reloaded into the editor automatically. Reopen the workflow to see them.
 - Editors without the tool window service show the session in a separate window owned by the editor instead of a docked panel, and editors without the theme service always use the dark terminal colors.
 - Editors without the workflow editing service cannot serve the live editing tools at all, so the toolbar of such an editor has no `Allow workflow edits` checkbox.
+- The watch block shows the state at the moment the prompt is sent, for the selected nodes and any node that ended in error. Value sizes are given only for the types listed under [Letting Claude Code watch the workflow](#letting-claude-code-watch-the-workflow). Claude Code cannot ask for a fresh reading itself, and it cannot start or stop the workflow.
 
 ## Roadmap
 
