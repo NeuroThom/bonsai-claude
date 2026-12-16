@@ -52,7 +52,7 @@ The tool server writes only protocol messages to its standard output. Pass `--ve
 
 ## Tools
 
-All tools are read-only. Where a tool takes an optional path or project, the default is resolved from the running editors, so questions such as "what does this workflow do" need no arguments when one editor is in front.
+All tools are read-only except `editWorkflow` and `installPackage`, which change the workflow or the environment of a running editor through the [Claude Code Plugin](claude-code-plugin.md). Where a tool takes an optional path or project, the default is resolved from the running editors, so questions such as "what does this workflow do" need no arguments when one editor is in front.
 
 ### getOpenWorkflows
 

@@ -23,20 +23,20 @@ public class XmlDocReaderTests
     }
 }
 
-/// <summary>Reads the real packages installed in av-dome; one scan shared by every test.</summary>
-public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCatalogue>
+/// <summary>Reads the real packages of an installed Bonsai environment. One scan is shared by every test.</summary>
+public class OperatorScannerTests : IClassFixture<OperatorScannerTests.InstalledProjectCatalogue>
 {
-    public sealed class AvDomeCatalogue
+    public sealed class InstalledProjectCatalogue
     {
         readonly Lazy<Catalogue.Catalogue> catalogue = new(() =>
-            new OperatorScanner(BonsaiConfig.Find(AvDomeFactAttribute.ProjectRoot)!).Scan());
+            new OperatorScanner(BonsaiConfig.Find(InstalledProjectFactAttribute.ProjectRoot!)!).Scan());
 
         public Catalogue.Catalogue Value => catalogue.Value;
     }
 
-    readonly AvDomeCatalogue fixture;
+    readonly InstalledProjectCatalogue fixture;
 
-    public OperatorScannerTests(AvDomeCatalogue fixture)
+    public OperatorScannerTests(InstalledProjectCatalogue fixture)
     {
         this.fixture = fixture;
     }
@@ -45,7 +45,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
 
     OperatorInfo Single(string typeFullName) => Assert.Single(Catalogue.Operators, o => o.TypeFullName == typeFullName);
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void ScansEveryReferencedAssemblyWithoutErrors()
     {
         Assert.Empty(Catalogue.Errors);
@@ -55,7 +55,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.True(Catalogue.ScanDuration < TimeSpan.FromSeconds(15), $"scan took {Catalogue.ScanDuration}");
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void FunctionGeneratorIsADocumentedSource()
     {
         var op = Single("Bonsai.Dsp.FunctionGenerator");
@@ -74,7 +74,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.Contains("Sine", waveform.EnumValues!);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void NullableEnumIsShownWithQuestionMarkAndValues()
     {
         var depth = Assert.Single(Single("Bonsai.Dsp.FunctionGenerator").Properties, p => p.Name == "Depth");
@@ -82,7 +82,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.Contains("F32", depth.EnumValues!);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void ReactiveOperatorsUseRxPrefix()
     {
         var take = Single("Bonsai.Reactive.Take");
@@ -90,7 +90,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.Equal("clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core", take.Xmlns);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void ExpressionBuildersLiveInTheDefaultNamespace()
     {
         var selector = Single("Bonsai.Expressions.MemberSelectorBuilder");
@@ -100,14 +100,14 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.Equal("", selector.Prefix);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void GroupsAreNestedAndSubjectsAreFlagged()
     {
         Assert.Contains("Nested", Single("Bonsai.Expressions.GroupWorkflowBuilder").Categories);
         Assert.Contains("Subject", Single("Bonsai.Reactive.BehaviorSubject").Categories);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void HiddenAndInfrastructureTypesAreExcluded()
     {
         Assert.DoesNotContain(Catalogue.Operators, o => o.TypeFullName == "Bonsai.Expressions.InspectBuilder");
@@ -115,7 +115,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.DoesNotContain(Catalogue.Operators, o => o.TypeFullName == "Bonsai.Expressions.DisableBuilder");
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void EmbeddedWorkflowsAreIncludeOperators()
     {
         var gratings = Assert.Single(Catalogue.Operators, o => o.Kind == OperatorKind.Workflow && o.Name == "GratingSequence");
@@ -124,13 +124,13 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.DoesNotContain('\n', gratings.Summary);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void ArchitectureSpecificPackageIsScanned()
     {
         Assert.Contains(Catalogue.Operators, o => o.TypeFullName == "Bonsai.Mixer.CreateMixerContext");
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void UnfilteredListIsANamespaceIndex()
     {
         var index = CatalogueFormatter.FormatList(Catalogue);
@@ -143,7 +143,7 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.Contains("  FunctionGenerator [Source]:", dsp);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void OperatorCardShowsXmlToPaste()
     {
         var card = CatalogueFormatter.FormatOperator(Single("Bonsai.Reactive.Take"));
@@ -152,14 +152,14 @@ public class OperatorScannerTests : IClassFixture<OperatorScannerTests.AvDomeCat
         Assert.Contains("Count: int", card);
     }
 
-    [AvDomeFact]
+    [InstalledProjectFact]
     public void CacheRoundTripsTheCatalogue()
     {
         var directory = Path.Combine(Path.GetTempPath(), "bonsai-mcp-tests", Guid.NewGuid().ToString("N"));
         try
         {
             var cache = new CatalogueCache(directory);
-            var config = BonsaiConfig.Find(AvDomeFactAttribute.ProjectRoot)!;
+            var config = BonsaiConfig.Find(InstalledProjectFactAttribute.ProjectRoot!)!;
             var first = cache.GetOrScan(config);
             Assert.Single(Directory.GetFiles(directory, "*.json"));
             var second = cache.GetOrScan(config);

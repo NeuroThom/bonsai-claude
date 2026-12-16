@@ -1,3 +1,5 @@
 # Golden files are compared byte for byte against output written with Environment.NewLine on Windows.
 *.outline.txt text eol=crlf
 *.bonsai text eol=crlf
+# Knowledge files are embedded in the tool and their size in characters is budgeted, so they keep LF everywhere.
+src/BonsaiMcp/Knowledge/*.md text eol=lf

@@ -13,3 +13,7 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+# Knowledge files are embedded and budgeted by size in characters; .gitattributes keeps them at LF too.
+[src/BonsaiMcp/Knowledge/*.md]
+end_of_line = lf
